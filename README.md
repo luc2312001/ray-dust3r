@@ -40,7 +40,7 @@ Official implementation of `DUSt3R: Geometric 3D Vision Made Easy`
   - [Interactive demo](#interactive-demo)
   - [Interactive demo with docker](#interactive-demo-with-docker)
 - [Usage](#usage)
-  - [Positional encoding modes](#positional-encoding-modes)
+  - [Post-alignment point refinement](#post-alignment-point-refinement)
 - [Training](#training)
   - [Datasets](#datasets)
   - [Demo](#demo)
@@ -256,82 +256,34 @@ if __name__ == '__main__':
 ```
 ![matching example on croco pair](assets/matching.jpg)
 
-### Positional encoding modes
+### Post-alignment point refinement
 
-DUSt3R selects its positional encoding when the model is constructed, using
-the `pos_embed` argument. Choose **one mode per model**:
-
-| `pos_embed` value | Encoding | Camera metadata required in each view |
-|---|---|---|
-| `"RoPE100"` (or another `"RoPE<number>"`) | Standard 2D RoPE | None |
-| `"G-Ray"` | Camera-ray angle positional encoding | `camera_intrinsics` |
-| `"RayRoPE"` | Projective ray positional encoding | `camera_intrinsics` and finite `camera_pose` |
-| `"G-Ray+RayRoPE"` | Sequential G-Ray then RayRoPE composition | `camera_intrinsics` and finite `camera_pose` |
-
-Choose one mode per model. The combined `"G-Ray+RayRoPE"` option applies
-G-Ray to Q/K/V followed by RayRoPE in every attention layer; the corresponding
-inverse transforms are applied in reverse order after attention. This is
-different from adding standard grid-based RoPE (`"RoPE100"`). To compare
-encodings, train or load a separate model for each mode.
-
-Set the mode in the model string passed to `train.py`, for example:
-
-```text
---model "AsymmetricCroCo3DStereo(pos_embed='G-Ray', patch_embed_cls='ManyAR_PatchEmbed')"
-```
-
-Replace `"G-Ray"` with `"RayRoPE"` or `"RoPE100"` to select another mode.
-Use `"G-Ray+RayRoPE"` to select the combined mode.
-`RoPE<number>` uses the existing CuRoPE2D implementation; see the installation
-instructions above for building its CUDA extension.
-
-For G-Ray, RayRoPE, and the combined mode, each view passed to the model must
-contain calibrated intrinsics in `camera_intrinsics`, shaped `(batch, 3, 3)`.
-RayRoPE and the combined mode also need a finite camera-to-world transform in
-`camera_pose`, shaped `(batch, 4, 4)`; DUSt3R converts it to world-to-camera
-internally. The intrinsics must match the image after resizing and cropping.
-The standard DUSt3R training datasets provide `camera_intrinsics`; datasets
-without known poses may use a NaN placeholder for `camera_pose` and therefore
-cannot be used for RayRoPE or the combined mode. `load_images()` does not
-estimate calibration, so for custom images attach the calibration to each
-image dictionary before calling `make_pairs()`:
+The original DUSt3R and CroCo attention architecture remains unchanged and
+continues to use its configured 2D RoPE. G-Ray and RayRoPE are available in a
+separate residual pointmap refiner that runs **after scene optimization**:
 
 ```python
-import torch
-from dust3r.image_pairs import make_pairs
-from dust3r.inference import inference
-from dust3r.model import AsymmetricCroCo3DStereo
-from dust3r.utils.image import load_images
+from dust3r.refinement import MultiViewPointRefinement, refine_scene
 
-images = load_images(image_paths, size=512)
-for view, K_after_preprocessing in zip(images, intrinsics_after_preprocessing):
-    # K must describe this view after the resize/crop done for model input.
-    view["camera_intrinsics"] = torch.as_tensor(
-        K_after_preprocessing, dtype=torch.float32
-    )[None]
-
-# Set camera_to_world_poses to None for G-Ray, or supply one pose per view for
-# RayRoPE and G-Ray+RayRoPE (where this field is required).
-camera_to_world_poses = None
-if camera_to_world_poses is not None:
-    for view, camera_to_world in zip(images, camera_to_world_poses):
-        view["camera_pose"] = torch.as_tensor(
-            camera_to_world, dtype=torch.float32
-        )[None]
-
-pairs = make_pairs(images, scene_graph="complete", symmetrize=True)
-model = AsymmetricCroCo3DStereo.from_pretrained(
-    "path/to/checkpoint-trained-with-the-selected-mode"
-).to("cuda")
-output = inference(pairs, model, "cuda")
+refiner = MultiViewPointRefinement(
+    positional_encoding="G-Ray",  # or "RayRoPE"
+).to(device).eval()
+refined_pointmaps = refine_scene(scene, refiner)
 ```
 
-`from_pretrained()` reconstructs the encoding stored in the checkpoint; it
-does not switch a stock RoPE checkpoint to G-Ray, RayRoPE, or the combined
-mode. To change modes, train or fine-tune a model configured with the desired
-`pos_embed`. In particular, RayRoPE and the combined mode add per-layer depth
-and uncertainty predictors, so a checkpoint trained with another mode does
-not contain trained weights for those predictors.
+The scene must provide aligned RGB images, pointmaps, confidence maps,
+intrinsics, and camera-to-world poses (as produced by the global optimizer).
+The refiner returns one refined `(H, W, 3)` pointmap per view. G-Ray requires
+intrinsics; RayRoPE additionally uses the optimized camera poses. This does not
+change the encoding used inside DUSt3R, so existing DUSt3R checkpoints remain
+usable for scene optimization. A newly initialized refiner has a zero residual
+head and therefore preserves the input pointmaps until trained.
+
+For supervision, align ground-truth pointmaps to the optimized scene frame
+with `align_ground_truth_pointmaps`, then compute
+`supervised_pointmap_loss`. Training and inference examples, including tensor
+shapes and checkpoint loading, are in
+[docs/POST_ALIGNMENT_REFINEMENT.md](docs/POST_ALIGNMENT_REFINEMENT.md).
 
 ## Training
 

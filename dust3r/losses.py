@@ -7,10 +7,54 @@
 from copy import copy, deepcopy
 import torch
 import torch.nn as nn
+import torch.nn.functional as F
 
 from dust3r.inference import get_pred_pts3d, find_opt_scaling
 from dust3r.utils.geometry import inv, geotrf, normalize_pointcloud
 from dust3r.utils.geometry import get_joint_pointcloud_depth, get_joint_pointcloud_center_scale
+
+
+class SupervisedPointRefinementLoss(nn.Module):
+    """Masked smooth-L1 loss for lists of refined (H, W, 3) pointmaps."""
+
+    def __init__(self, beta=1.0):
+        super().__init__()
+        if beta <= 0:
+            raise ValueError("beta must be positive")
+        self.beta = float(beta)
+
+    def forward(self, refined_pointmaps, target_pointmaps, valid_masks):
+        num_views = len(refined_pointmaps)
+        if not num_views or len(target_pointmaps) != num_views or len(valid_masks) != num_views:
+            raise ValueError("predictions, targets, and masks must align by view")
+
+        total_error = None
+        total_coordinates = 0
+        for index, (prediction, target, valid_mask) in enumerate(
+                zip(refined_pointmaps, target_pointmaps, valid_masks)):
+            target = torch.as_tensor(
+                target, dtype=prediction.dtype, device=prediction.device
+            )
+            valid = torch.as_tensor(
+                valid_mask, dtype=torch.bool, device=prediction.device
+            ).clone()
+            if prediction.shape != target.shape or prediction.ndim != 3 or prediction.shape[-1] != 3:
+                raise ValueError(
+                    "refined and target pointmaps must have matching (H, W, 3) shapes"
+                )
+            if valid.shape != prediction.shape[:2]:
+                raise ValueError("each valid mask must match its pointmap resolution")
+            valid &= torch.isfinite(prediction).all(dim=-1)
+            valid &= torch.isfinite(target).all(dim=-1)
+            if not valid.any():
+                raise ValueError(f"view {index} has no valid points for refinement loss")
+
+            error = F.smooth_l1_loss(
+                prediction[valid], target[valid], reduction="sum", beta=self.beta
+            )
+            total_error = error if total_error is None else total_error + error
+            total_coordinates += int(valid.sum()) * 3
+        return total_error / total_coordinates
 
 
 def Sum(*losses_and_masks):

@@ -23,6 +23,7 @@ from dust3r.utils.image import load_images, rgb
 from dust3r.utils.device import to_numpy
 from dust3r.viz import add_scene_cam, CAM_COLORS, OPENGL, pts3d_to_trimesh, cat_meshes
 from dust3r.cloud_opt import global_aligner, GlobalAlignerMode
+from dust3r.refinement import refine_scene
 
 import matplotlib.pyplot as pl
 
@@ -108,7 +109,8 @@ def _convert_scene_output_to_glb(outdir, imgs, pts3d, mask, focals, cams2world, 
 
 
 def get_3D_model_from_scene(outdir, silent, scene, min_conf_thr=3, as_pointcloud=False, mask_sky=False,
-                            clean_depth=False, transparent_cams=False, cam_size=0.05):
+                            clean_depth=False, transparent_cams=False, cam_size=0.05,
+                            refiner=None):
     """
     extract 3D_model (glb file) from a reconstructed scene
     """
@@ -125,7 +127,14 @@ def get_3D_model_from_scene(outdir, silent, scene, min_conf_thr=3, as_pointcloud
     focals = scene.get_focals().cpu()
     cams2world = scene.get_im_poses().cpu()
     # 3D pointcloud from depthmap, poses and intrinsics
-    pts3d = to_numpy(scene.get_pts3d())
+    if refiner is None:
+        pts3d = scene.get_pts3d()
+    else:
+        # Refinement is deliberately downstream of global scene alignment.
+        refiner.eval()
+        with torch.no_grad():
+            pts3d = refine_scene(scene, refiner)
+    pts3d = to_numpy(pts3d)
     scene.min_conf_thr = float(scene.conf_trf(torch.tensor(min_conf_thr)))
     msk = to_numpy(scene.get_masks())
     return _convert_scene_output_to_glb(outdir, rgbimg, pts3d, msk, focals, cams2world, as_pointcloud=as_pointcloud,
@@ -207,9 +216,11 @@ def set_scenegraph_options(inputfiles, winsize, refid, scenegraph_type):
     return winsize, refid
 
 
-def main_demo(tmpdirname, model, device, image_size, server_name, server_port, silent=False):
+def main_demo(tmpdirname, model, device, image_size, server_name, server_port, silent=False,
+              refiner=None):
     recon_fun = functools.partial(get_reconstructed_scene, tmpdirname, model, device, silent, image_size)
-    model_from_scene_fun = functools.partial(get_3D_model_from_scene, tmpdirname, silent)
+    model_from_scene_fun = functools.partial(get_3D_model_from_scene, tmpdirname, silent,
+                                             refiner=refiner)
     with gradio.Blocks(css=""".gradio-container {margin: 0 !important; min-width: 100%};""", title="DUSt3R Demo") as demo:
         # scene state is save so that you can change conf_thr, cam_size... without rerunning the inference
         scene = gradio.State(None)

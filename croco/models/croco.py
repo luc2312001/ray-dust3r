@@ -12,11 +12,9 @@ import torch
 import torch.nn as nn
 torch.backends.cuda.matmul.allow_tf32 = True # for gpu >= Ampere and pytorch >= 1.12
 from functools import partial
-from dataclasses import replace
 
 from models.blocks import Block, DecoderBlock, PatchEmbed
 from models.pos_embed import get_2d_sincos_pos_embed, RoPE2D 
-from models.ray_position import GRayRayRoPE, GRayRoPE, RayPositionContext, RayRoPE, ray_angles
 from models.masking import RandomMask
 
 
@@ -35,7 +33,7 @@ class CroCoNet(nn.Module):
                  mlp_ratio=4,
                  norm_layer=partial(nn.LayerNorm, eps=1e-6),
                  norm_im2_in_dec=True,   # whether to apply normalization of the 'memory' = (second image) in the decoder 
-                 pos_embed='cosine',     # cosine, RoPE100, G-Ray, RayRoPE, or G-Ray+RayRoPE
+                 pos_embed='cosine',     # positional embedding (either cosine or RoPE100)
                 ):
                 
         super(CroCoNet, self).__init__()
@@ -62,18 +60,6 @@ class CroCoNet(nn.Module):
             if RoPE2D is None: raise ImportError("Cannot find cuRoPE2D, please install it following the README instructions")
             freq = float(pos_embed[len('RoPE'):])
             self.rope = RoPE2D(freq=freq)
-        elif pos_embed in ('G-Ray', 'GRay'):
-            self.enc_pos_embed = None
-            self.dec_pos_embed = None
-            self.rope = GRayRoPE()
-        elif pos_embed == 'RayRoPE':
-            self.enc_pos_embed = None
-            self.dec_pos_embed = None
-            self.rope = RayRoPE()
-        elif pos_embed == 'G-Ray+RayRoPE':
-            self.enc_pos_embed = None
-            self.dec_pos_embed = None
-            self.rope = GRayRayRoPE()
         else:
             raise NotImplementedError('Unknown pos_embed '+pos_embed)
 
@@ -140,8 +126,7 @@ class CroCoNet(nn.Module):
             nn.init.constant_(m.bias, 0)
             nn.init.constant_(m.weight, 1.0)
             
-    def _encode_image(self, image, do_mask=False, return_all_blocks=False,
-                      camera_intrinsics=None, world_to_camera=None, ray_map=None):
+    def _encode_image(self, image, do_mask=False, return_all_blocks=False):
         """
         image has B x 3 x img_size x img_size 
         do_mask: whether to perform masking or not
@@ -150,16 +135,7 @@ class CroCoNet(nn.Module):
         """
         # embed the image into patches  (x has size B x Npatches x C) 
         # and get position if each return patch (pos has size B x Npatches x 2)
-        x, grid_pos = self.patch_embed(image)
-        pos = grid_pos
-        full_context = None
-        if isinstance(self.rope, (GRayRoPE, GRayRayRoPE)):
-            pos = ray_angles(
-                grid_pos, intrinsics=camera_intrinsics, patch_size=self.patch_embed.patch_size,
-                ray_map=ray_map, image_size=image.shape[-2:])
-        if isinstance(self.rope, (RayRoPE, GRayRayRoPE)):
-            full_context = self.rope.make_context(
-                camera_intrinsics, world_to_camera, grid_pos, self.patch_embed.patch_size)
+        x, pos = self.patch_embed(image)
         # add positional embedding without cls token  
         if self.enc_pos_embed is not None: 
             x = x + self.enc_pos_embed[None,...]
@@ -169,29 +145,25 @@ class CroCoNet(nn.Module):
             masks = self.mask_generator(x)
             x = x[~masks].view(B, -1, C)
             posvis = pos[~masks].view(B, -1, 2)
-            enc_context = (replace(full_context, positions=grid_pos[~masks].view(B, -1, 2))
-                           if full_context is not None else None)
         else:
             B,N,C = x.size()
-            masks = torch.zeros((B,N), dtype=torch.bool, device=x.device)
+            masks = torch.zeros((B,N), dtype=bool)
             posvis = pos
-            enc_context = full_context
         # now apply the transformer encoder and normalization        
         if return_all_blocks:
             out = []
             for blk in self.enc_blocks:
-                x = blk(x, posvis, enc_context)
+                x = blk(x, posvis)
                 out.append(x)
             out[-1] = self.enc_norm(out[-1])
-            return out, pos, masks, enc_context, full_context
+            return out, pos, masks
         else:
             for blk in self.enc_blocks:
-                x = blk(x, posvis, enc_context)
+                x = blk(x, posvis)
             x = self.enc_norm(x)
-            return x, pos, masks, enc_context, full_context
+            return x, pos, masks
  
-    def _decoder(self, feat1, pos1, masks1, feat2, pos2, return_all_blocks=False,
-                 context1=None, context2=None):
+    def _decoder(self, feat1, pos1, masks1, feat2, pos2, return_all_blocks=False):
         """
         return_all_blocks: if True, return the features at the end of every block 
                            instead of just the features from the last block (eg for some prediction heads)
@@ -219,12 +191,12 @@ class CroCoNet(nn.Module):
         if return_all_blocks:
             _out, out = out, []
             for blk in self.dec_blocks:
-                _out, out2 = blk(_out, out2, pos1, pos2, context1, context2)
+                _out, out2 = blk(_out, out2, pos1, pos2)
                 out.append(_out)
             out[-1] = self.dec_norm(out[-1])
         else:
             for blk in self.dec_blocks:
-                out, out2 = blk(out, out2, pos1, pos2, context1, context2)
+                out, out2 = blk(out, out2, pos1, pos2)
             out = self.dec_norm(out)
         return out
 
@@ -256,17 +228,7 @@ class CroCoNet(nn.Module):
         imgs = x.reshape(shape=(x.shape[0], channels, h * patch_size, h * patch_size))
         return imgs
 
-    @staticmethod
-    def _camera_view(value, view_index, batch_size, expected_ndim, name):
-        if value is None:
-            return None
-        allowed_ndim = (expected_ndim,) if isinstance(expected_ndim, int) else expected_ndim
-        if value.ndim not in allowed_ndim or value.shape[0] != batch_size or value.shape[1] != 2:
-            dimensions = " or ".join(map(str, allowed_ndim))
-            raise ValueError(f"{name} must have shape (batch, 2, ...) with {dimensions} dimensions")
-        return value[:, view_index]
-
-    def forward(self, img1, img2, camera_intrinsics=None, world_to_camera=None, ray_maps=None):
+    def forward(self, img1, img2):
         """
         img1: tensor of size B x 3 x img_size x img_size
         img2: tensor of size B x 3 x img_size x img_size
@@ -275,24 +237,11 @@ class CroCoNet(nn.Module):
         masks are also returned as B x N just in case 
         """
         # encoder of the masked first image 
-        batch_size = img1.shape[0]
-        intrinsics1 = self._camera_view(camera_intrinsics, 0, batch_size, 4, 'camera_intrinsics')
-        intrinsics2 = self._camera_view(camera_intrinsics, 1, batch_size, 4, 'camera_intrinsics')
-        poses1 = self._camera_view(world_to_camera, 0, batch_size, 4, 'world_to_camera')
-        poses2 = self._camera_view(world_to_camera, 1, batch_size, 4, 'world_to_camera')
-        rays1 = self._camera_view(ray_maps, 0, batch_size, (4, 5), 'ray_maps')
-        rays2 = self._camera_view(ray_maps, 1, batch_size, (4, 5), 'ray_maps')
-
-        feat1, pos1, mask1, _, context1 = self._encode_image(
-            img1, do_mask=True, camera_intrinsics=intrinsics1,
-            world_to_camera=poses1, ray_map=rays1)
+        feat1, pos1, mask1 = self._encode_image(img1, do_mask=True)
         # encoder of the second image 
-        feat2, pos2, _, _, context2 = self._encode_image(
-            img2, do_mask=False, camera_intrinsics=intrinsics2,
-            world_to_camera=poses2, ray_map=rays2)
+        feat2, pos2, _ = self._encode_image(img2, do_mask=False)
         # decoder 
-        decfeat = self._decoder(feat1, pos1, mask1, feat2, pos2,
-                                context1=context1, context2=context2)
+        decfeat = self._decoder(feat1, pos1, mask1, feat2, pos2)
         # prediction head 
         out = self.prediction_head(decfeat)
         # get target

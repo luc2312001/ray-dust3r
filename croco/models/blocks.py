@@ -20,8 +20,6 @@ import torch.nn as nn
 from itertools import repeat
 import collections.abc
 
-from .ray_position import GRayRayRoPE, RayRoPE
-
 
 def _ntuple(n):
     def parse(x):
@@ -92,22 +90,15 @@ class Attention(nn.Module):
         self.proj = nn.Linear(dim, dim)
         self.proj_drop = nn.Dropout(proj_drop)
         self.rope = rope 
-        self.depth_proj = nn.Linear(dim, 2) if isinstance(rope, (RayRoPE, GRayRayRoPE)) else None
 
-    def forward(self, x, xpos, pos_context=None):
+    def forward(self, x, xpos):
         B, N, C = x.shape
 
         qkv = self.qkv(x).reshape(B, N, 3, self.num_heads, C // self.num_heads).transpose(1,3)
         q, k, v = [qkv[:,:,i] for i in range(3)]
         # q,k,v = qkv.unbind(2)  # make torchscript happy (cannot use tensor as tuple)
                
-        inverse_output = None
-        if hasattr(self.rope, 'apply_attention'):
-            q, k, v, inverse_output = self.rope.apply_attention(
-                q, k, v, xpos, xpos, query_context=pos_context, key_context=pos_context,
-                query_features=x, key_features=x, depth_q_proj=self.depth_proj,
-                depth_k_proj=self.depth_proj)
-        elif self.rope is not None:
+        if self.rope is not None:
             q = self.rope(q, xpos)
             k = self.rope(k, xpos)
                
@@ -116,9 +107,6 @@ class Attention(nn.Module):
         attn = self.attn_drop(attn)
 
         x = (attn @ v).transpose(1, 2).reshape(B, N, C)
-        if inverse_output is not None:
-            x = inverse_output(x.reshape(B, N, self.num_heads, C // self.num_heads)
-                               .transpose(1, 2)).transpose(1, 2).reshape(B, N, C)
         x = self.proj(x)
         x = self.proj_drop(x)
         return x
@@ -136,8 +124,8 @@ class Block(nn.Module):
         mlp_hidden_dim = int(dim * mlp_ratio)
         self.mlp = Mlp(in_features=dim, hidden_features=mlp_hidden_dim, act_layer=act_layer, drop=drop)
 
-    def forward(self, x, xpos, pos_context=None):
-        x = x + self.drop_path(self.attn(self.norm1(x), xpos, pos_context))
+    def forward(self, x, xpos):
+        x = x + self.drop_path(self.attn(self.norm1(x), xpos))
         x = x + self.drop_path(self.mlp(self.norm2(x)))
         return x
 
@@ -157,10 +145,8 @@ class CrossAttention(nn.Module):
         self.proj_drop = nn.Dropout(proj_drop)
         
         self.rope = rope
-        self.depth_proj_q = nn.Linear(dim, 2) if isinstance(rope, (RayRoPE, GRayRayRoPE)) else None
-        self.depth_proj_k = nn.Linear(dim, 2) if isinstance(rope, (RayRoPE, GRayRayRoPE)) else None
         
-    def forward(self, query, key, value, qpos, kpos, q_context=None, k_context=None):
+    def forward(self, query, key, value, qpos, kpos):
         B, Nq, C = query.shape
         Nk = key.shape[1]
         Nv = value.shape[1]
@@ -169,13 +155,7 @@ class CrossAttention(nn.Module):
         k = self.projk(key).reshape(B,Nk,self.num_heads, C// self.num_heads).permute(0, 2, 1, 3)
         v = self.projv(value).reshape(B,Nv,self.num_heads, C// self.num_heads).permute(0, 2, 1, 3)
         
-        inverse_output = None
-        if hasattr(self.rope, 'apply_attention'):
-            q, k, v, inverse_output = self.rope.apply_attention(
-                q, k, v, qpos, kpos, query_context=q_context, key_context=k_context,
-                query_features=query, key_features=key, depth_q_proj=self.depth_proj_q,
-                depth_k_proj=self.depth_proj_k)
-        elif self.rope is not None:
+        if self.rope is not None:
             q = self.rope(q, qpos)
             k = self.rope(k, kpos)
             
@@ -184,9 +164,6 @@ class CrossAttention(nn.Module):
         attn = self.attn_drop(attn)
 
         x = (attn @ v).transpose(1, 2).reshape(B, Nq, C)
-        if inverse_output is not None:
-            x = inverse_output(x.reshape(B, Nq, self.num_heads, C // self.num_heads)
-                               .transpose(1, 2)).transpose(1, 2).reshape(B, Nq, C)
         x = self.proj(x)
         x = self.proj_drop(x)
         return x
@@ -206,11 +183,10 @@ class DecoderBlock(nn.Module):
         self.mlp = Mlp(in_features=dim, hidden_features=mlp_hidden_dim, act_layer=act_layer, drop=drop)
         self.norm_y = norm_layer(dim) if norm_mem else nn.Identity()
 
-    def forward(self, x, y, xpos, ypos, x_context=None, y_context=None):
-        x = x + self.drop_path(self.attn(self.norm1(x), xpos, x_context))
+    def forward(self, x, y, xpos, ypos):
+        x = x + self.drop_path(self.attn(self.norm1(x), xpos))
         y_ = self.norm_y(y)
-        x = x + self.drop_path(self.cross_attn(self.norm2(x), y_, y_, xpos, ypos,
-                                               x_context, y_context))
+        x = x + self.drop_path(self.cross_attn(self.norm2(x), y_, y_, xpos, ypos))
         x = x + self.drop_path(self.mlp(self.norm3(x)))
         return x, y
         
@@ -262,4 +238,83 @@ class PatchEmbed(nn.Module):
     def _init_weights(self):
         w = self.proj.weight.data
         torch.nn.init.xavier_uniform_(w.view([w.shape[0], -1])) 
+
+
+class MultiViewRefinementBlock(nn.Module):
+    def __init__(self, dim, num_heads, positional_encoding, mlp_ratio=4.,
+                 drop=0., attn_drop=0., drop_path=0.):
+        super().__init__()
+        if dim % num_heads:
+            raise ValueError("dim must be divisible by num_heads")
+
+        self.num_heads = num_heads
+        self.head_dim = dim // num_heads
+        self.scale = self.head_dim ** -0.5
+        self.positional_encoding = positional_encoding
+        self.predicts_depth = getattr(positional_encoding, "predict_depth", False)
+
+        self.norm1 = nn.LayerNorm(dim)
+        self.q_proj = nn.Linear(dim, dim)
+        self.k_proj = nn.Linear(dim, dim)
+        self.v_proj = nn.Linear(dim, dim)
+        self.depth_proj_q = nn.Linear(dim, 2) if self.predicts_depth else None
+        self.depth_proj_k = nn.Linear(dim, 2) if self.predicts_depth else None
+        self.attn_drop = nn.Dropout(attn_drop)
+        self.proj = nn.Linear(dim, dim)
+        self.proj_drop = nn.Dropout(drop)
+        self.drop_path = DropPath(drop_path) if drop_path > 0. else nn.Identity()
+
+        self.norm2 = nn.LayerNorm(dim)
+        self.mlp = Mlp(dim, int(dim * mlp_ratio), drop=drop)
+
+    def _split_heads(self, projection, features):
+        batch, tokens, dim = features.shape
+        return projection(features).reshape(
+            batch, tokens, self.num_heads, self.head_dim
+        ).transpose(1, 2)
+
+    def forward(self, query, query_pos, query_context, key_features,
+                key_positions, key_contexts):
+        if not (len(key_features) == len(key_positions) == len(key_contexts)):
+            raise ValueError("multi-view features and positional contexts must align")
+        if not key_features:
+            raise ValueError("multi-view attention requires at least one key view")
+
+        query_features = self.norm1(query)
+        q = self._split_heads(self.q_proj, query_features)
+        logits_per_view = []
+        values_per_view = []
+        inverse_output = None
+
+        for key, key_pos, key_context in zip(
+                key_features, key_positions, key_contexts):
+            key_features_norm = self.norm1(key)
+            k = self._split_heads(self.k_proj, key_features_norm)
+            v = self._split_heads(self.v_proj, key_features_norm)
+            q_encoded, k_encoded, v_encoded, inverse = (
+                self.positional_encoding.apply_attention(
+                    q, k, v, query_pos, key_pos,
+                    query_context=query_context,
+                    key_context=key_context,
+                    query_features=query_features,
+                    key_features=key_features_norm,
+                    depth_q_proj=self.depth_proj_q,
+                    depth_k_proj=self.depth_proj_k,
+                )
+            )
+            logits_per_view.append(
+                (q_encoded @ k_encoded.transpose(-2, -1)) * self.scale
+            )
+            values_per_view.append(v_encoded)
+            if inverse_output is None:
+                inverse_output = inverse
+
+        attention = torch.cat(logits_per_view, dim=-1).softmax(dim=-1)
+        attention = self.attn_drop(attention)
+        output = attention @ torch.cat(values_per_view, dim=-2)
+        if inverse_output is not None:
+            output = inverse_output(output)
+        output = output.transpose(1, 2).reshape_as(query)
+        query = query + self.drop_path(self.proj_drop(self.proj(output)))
+        return query + self.drop_path(self.mlp(self.norm2(query)))
 

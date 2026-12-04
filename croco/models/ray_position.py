@@ -322,6 +322,9 @@ class GRayRayRoPE(nn.Module):
         super().__init__()
         self.g_ray = GRayRoPE()
         self.ray_rope = RayRoPE()
+        # MultiViewRefinementBlock uses this capability flag to create the
+        # depth predictors required by the RayRoPE component.
+        self.predict_depth = True
 
     def make_context(self, intrinsics, world_to_camera, positions, patch_size):
         return self.ray_rope.make_context(
