@@ -1,0 +1,73 @@
+\section{Preliminaries: Positional Encodings}
+\label{sec:preliminaries}
+
+We consider the attention mechanism operating on a set of token features $\{ \boldsymbol\tau_i \}_{i=1}^L$. We use $\mathbf{q}_i, \mathbf{k}_i, \mathbf{v}_i\in \mathbb{R}^D$ to denote the corresponding query, key, and value feature of token $\boldsymbol\tau_i$. Consider a query token $\boldsymbol\tau_i$ that attends to a set of tokens $\{\boldsymbol\tau_j\}$, the output of attention on token $\boldsymbol\tau_i$ can be written as:
+\begin{equation}
+    \mathbf{o}_i = \text{Attn}(\mathbf{q}_i, \{\mathbf{k}_j,\mathbf{v}_j\})= \frac{\sum_j \exp(\mathbf{q}_i^\intercal \mathbf{k}_j)\mathbf{v}_j}{\sum_j \exp(\mathbf{q}_i^\intercal \mathbf{k}_j)}
+    \label{eq:attention}
+\end{equation}
+The pairwise nature of attention allows the design of relative positional encodings that provide certain invariance properties. In the following sections, we review the standard Rotary Position Embeddings (RoPE) (Sec.~\ref{sec:rope}) for translational invariance and recent camera-based relative positional encodings (Sec.~\ref{sec:camera-rpe}) for $SE(3)$ invariance. We then analyze the limitations of these approaches (Sec.~\ref{sec:4properties}).
+
+\subsection{Rotary Positional Encoding}
+\label{sec:rope}
+% shorter
+RoPE was initially proposed to encode the 1D positions $x_i$ in language models by transforming features with a series of SO(2) rotations at various frequencies. We use $\oplus$ to denote matrix concatenation along the diagonal. RoPE encodes a position $x$ as a $D \times D$ matrix:
+
+\begin{equation}
+    \rho_D(x) \equiv \oplus_{f=1}^{D/2} \rho_2(\omega_f x) \equiv \oplus_{f=1}^{D/2} e^{i\omega_fx}
+    \label{eq:rope}
+\end{equation}
+where we denote $2 \times 2$ rotational matrices with $e^{i\omega x}$ for notational simplicity. $\{\omega_f\}_{f=1}^{D/2}$ is a set of predefined rotational frequencies. RoPE encoding is used to transform query and key features, yielding $\rho(x_i)\mathbf{q}_i, \rho(x_j)\mathbf{k}_j$. The resulting attention score between any two tokens only depends on the relative position $x_j-x_i$, making the attention invariant to translations of positions. By rotating different channels of features at various frequencies, the model can learn to reason about the positional information at different scales (see Fig.~\ref{fig:teasor}~(d)).
+For a general position $\mathbf{x}\in \mathbb{R}^{C}$ that is $C$-dimensional, it is straightforward to extend RoPE:
+\begin{equation}
+    \rho_D(\mathbf{x}) \equiv \oplus_{f=1}^{D/2C} \oplus_{c=1}^{C} e^{i\omega_fx_c}
+    \label{eq:nd-rope}
+\end{equation}
+This is commonly used for the pixel indices $(u,v)$ in vision transformers~\cite{2drope,sam2,dino,dinov3} and the three-dimensional positions $(u,v,t)$ in video transformers~\cite{cogvideox,hunyuanvideo}. For multi-view transformers, while it is possible to directly apply RoPE to positions in 3D (such as ray maps), the relative positions will depend on the rotation of the global coordinate frame, leading to suboptimal performance (see Sec.~\ref{sec:exp-nvs}).
+% However, this method is only provides invariance to translation but not rotation, which is neccessary for applications in 3D.
+
+
+\subsection{Camera-Based Relative Positional Encoding}
+\label{sec:camera-rpe}
+
+Instead of using SO(2) encodings, \textbf{CaPE}~\cite{cape} encodes cameras using their extrinsics $T\in \mathbb{R}^{4\times4}$. The corresponding $D \times D$ encoding is computed by repeating $T$ along the diagonal, denoted as $E^{\text{cape}}_i =\oplus_{n=1}^{D/4} T_i$. The resulting attention score only conditions on the relative poses $T_iT_j^{-1}$, which is independent of the choice of global coordinate frame, making the transformer model $SE(3)$ invariant.
+However, the camera-based encoding used in CaPE cannot support multi-frequency similarities, limiting the model's ability to reason about high-frequency details. \textbf{GTA}~\cite{gta} compensates for this by incorporating standard RoPE on image patch indices. A patch position is represented by $\mathbf{x}=(T,u,v)$, and the corresponding encoding is a concatenation of CaPE and standard 2D RoPE:
+\begin{equation}
+    E^{\text{gta}}_i = E^{\text{gta}}(\mathbf{x}_i) \equiv (\oplus_{n=1}^{D/8} T_i) \oplus \rho_{\frac{D}{2}}(u_i,v_i)
+    \label{eq:gta}
+\end{equation}
+In addition to applying encodings to query and key features, GTA also applies encodings to value and output features. 
+% It alters the attention mechanism in Eq.\ref{eq:attention} into:
+% \begin{equation}
+% \begin{aligned}
+% &\text{Attn}^{\text{gta}}(\mathbf{q}_i, \{\mathbf{k}_j,\mathbf{v}_j\}) =\\
+% &\quad E_i \text{Attn}(E_i^\intercal \mathbf{q}_i, 
+%     \{E_j^{-1}\mathbf{k}_j, 
+%     E_j^{-1}\mathbf{v}_j\})
+% \end{aligned}
+% \label{eq:gta-attn}
+% \end{equation}
+\textbf{PRoPE}~\cite{prope} further improves GTA by replacing the camera extrinsics $T$ with the full projection matrix $P=KT \in \mathbb{R}^{4\times4}$ (where the intrinsics $K$ are lifted to $4\times 4$). This enables the model to also reason about the camera intrinsics.
+
+\subsection{Limitations of Existing Methods}
+\label{sec:4properties}
+In Fig.~\ref{fig:teasor}, we illustrate four desirable properties for positional encodings in multi-view transformers: \textbf{(1)} $SE(3)$ invariance, \textbf{(2)} uniqueness, \textbf{(3)} geometry-adaptiveness, and \textbf{(4)} multi-frequency similarity. While standard RoPE supports multi-frequency encoding, it is not $SE(3)$ invariant. The camera-based relative encodings~\cite{cape,gta,prope} satisfy $SE(3)$ invariance, but cannot perform multi-frequency encodings. GTA and PRoPE compensate for this by including standard 2D RoPE based on patch indices $(u,v)$. This hybrid design, however, still does not incorporate frequencies for the camera and also breaks the uniqueness property. As illustrated in Fig.~\ref{fig:teasor}~(d), if the same image patch is viewed across different overlapping images, its patch indices $(u,v)$ will change, resulting in a different positional encoding. Furthermore, these prior methods lack explicit geometry adaptiveness, and the computed encodings cannot vary with the underlying 3D scene structure (Fig.~\ref{fig:teasor}~(c)). % Consequently, they cannot ensure that patches observing the same 3D point have more similar encodings.
+
+% \subsection{General Framework for RPE}
+% \label{sec:framework}
+% To better analyze RPEs in various domains, we formulate a general framework to represent attention-based RPEs. We argue that a valid RPE must specify the following three components:
+% \begin{enumerate}
+%     \item A representation of positional information $\mathbf{x}$.
+%     \item A binary operator $\text{Rel}(\cdot, \cdot)$ that computes the relative position between a pair of tokens. $\text{Rel}$ should be invariant to a family of task-dependent transformations $\mathbb{T}$. 
+%     \item A modified attention function that replaces Eq.\ref{eq:attention}, which takes the form of $\text{Attn}(\mathbf{q}_i, \{\mathbf{k}_j,\mathbf{v}_j\}, \text{Rel}(\mathbf{x}_i, \mathbf{x}_j))$ .
+% \end{enumerate}
+% Under this framework, RoPE takes any euclidian vector $\mathbf{x}\in \mathbb{R}^C$ and computes $\text{Rel}(\mathbf{x}_1, \mathbf{x}_2) = \mathbf{x}_1-\mathbf{x}_2$, which provides invariance to translations. While this is sufficient for language models and single-view vision models, it cannot provides rotational invariance, which is am important property in 3D vision. PRoPE defines $\mathbf{x}=(P,u,v)$ and $\text{Rel}(\mathbf{x}_1, \mathbf{x}_2)=(P_1P_2^{-1},u_1-u_2,v_1-v_2)$. Since $u,v$ are indices within local views, such a relative position is invariant to any $SE(3)$ transformation.
+
+% In the context of multiview transformer, We further highlights that three desirable properties that motivate us to design a novel RPE:
+% \begin{enumerate}
+%     \item Uniqueness: The positional encoding of the same image patch viewed across tokens should be identical even wehn viewed across images.
+%     \item Geometry-awareness: Patches observing the same 3D point should have higher attention similarity than patches observing different 3D points.
+%     \item Multi-frequency encoding: The similarity between two positions should be computed at various frequencies.
+% \end{enumerate}
+% While existing camera-based RPEs like PRoPE supports $SE(3)$ invariance, they do not satisfy the above properties. 
+

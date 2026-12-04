@@ -1,0 +1,25 @@
+\usepackage{amsmath,amsfonts,amssymb,mathtools}
+\usepackage{array}
+\usepackage{graphicx}
+\usepackage{cite}
+\usepackage{booktabs}
+\usepackage{float}
+\usepackage{bm}
+\usepackage{xcolor}
+\usepackage{xr-hyper}
+\usepackage{hyperref}
+\usepackage{orcidlink}
+\usepackage{capt-of}
+\usepackage{multirow}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\hypersetup{hidelinks}
+
+\graphicspath{{assets/}}
+
+% Locked method name (plan/terminology.md).
+\newcommand{\method}{G-ray}
+% Compact superscript ORCID links, following the author's DA-STC reference.
+\newcommand{\authororcid}[1]{\hspace{-1.0mm}$^{\,\orcidlink{#1}}$}
+% Vertically centered method name and publication metadata in narrow tables.
+\newcommand{\methodsource}[2]{\begin{tabular}[c]{@{}l@{}}#1\\[-1pt]{\scriptsize #2}\end{tabular}}

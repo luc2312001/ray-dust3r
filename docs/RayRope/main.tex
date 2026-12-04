@@ -1,0 +1,128 @@
+\documentclass[runningheads]{llncs}
+
+% ---------------------------------------------------------------
+% Include basic ECCV package
+ 
+% TODO REVIEW: Insert your submission number below by replacing '*****'
+% TODO FINAL: Comment out the following line for the camera-ready version
+% \usepackage[review,year=2026,ID=6508]{eccv}
+% TODO FINAL: Un-comment the following line for the camera-ready version
+\usepackage{eccv}
+
+% OPTIONAL: Un-comment the following line for a version which is easier to read
+% on small portrait-orientation screens (e.g., mobile phones, or beside other windows)
+%\usepackage[mobile]{eccv}
+
+
+% ---------------------------------------------------------------
+% Other packages
+
+% Commonly used abbreviations (\eg, \ie, \etc, \cf, \etal, etc.)
+\usepackage{eccvabbrv}
+
+% Include other packages here, before hyperref.
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{algorithm}
+\usepackage{algorithmic}
+\usepackage{pifont}
+\usepackage{amsmath,amssymb}
+\usepackage{xcolor}
+% Quick colored-text helper
+\newcommand{\textred}[1]{\textcolor{red}{#1}}
+% Light red for the project-page URL
+\definecolor{lightred}{RGB}{220,80,80}
+\usepackage{subcaption}
+\usepackage{wrapfig}
+
+% Checkmarks/crosses used in tables
+\newcommand{\cmark}{\ding{51}}
+\newcommand{\xmark}{\ding{55}}
+
+% Paper name macro
+\newcommand{\ours}{RayRoPE}
+\newcommand{\shubham}[1]{{\color{orange}[ST: #1]}}
+\newcommand{\lucas}[1]{{\color{blue}[lucas: #1]}}
+
+
+% The "axessiblity" package can be found at: https://ctan.org/pkg/axessibility?lang=en
+\usepackage[accsupp]{axessibility}  % Improves PDF readability for those with disabilities.
+
+
+% ---------------------------------------------------------------
+% Hyperref package
+
+% It is strongly recommended to use hyperref, especially for the review version.
+% Please disable hyperref *only* if you encounter grave issues.
+% hyperref with option pagebackref eases the reviewers' job, but should be disabled for the final version.
+%
+% If you comment hyperref and then uncomment it, you should delete
+% main.aux before re-running LaTeX.
+% (Or just hit 'q' on the first LaTeX run, let it finish, and you
+%  should be clear).
+
+% TODO FINAL: Comment out the following line for the camera-ready version
+%\usepackage[pagebackref,breaklinks,colorlinks,citecolor=eccvblue]{hyperref}
+% TODO FINAL: Un-comment the following line for the camera-ready version
+\usepackage{hyperref}
+
+% Support for ORCID icon
+\usepackage{orcidlink}
+
+
+\begin{document}
+
+% ---------------------------------------------------------------
+\title{\ours: Projective Ray Positional Encoding for Multi-view Attention}
+\titlerunning{\ours: Projective Ray Positional Encoding}
+
+\author{
+Yu Wu\inst{1} \and
+Minsik Jeon\inst{1} \and
+Jen-Hao Rick Chang\inst{2} \and
+Oncel Tuzel\inst{2} \and
+Shubham Tulsiani\inst{1}
+}
+
+\authorrunning{Y.~Wu et al.}
+% If there are more than two authors, 'et al.' is used.
+
+% TODO FINAL: Replace with your institution list.
+% \institute{
+% Carnegie Mellon University \and Apple
+% }
+\institute{
+Carnegie Mellon University \and Apple
+}
+\maketitle
+
+{\centering
+{\small \textbf{Project Page:} \href{https://rayrope.github.io/}{\textcolor{lightred}{https://rayrope.github.io/}}}\\
+\par}
+
+
+\input{sec/0_abstract}
+
+
+
+\input{sec/1_intro}
+\input{sec/2_relevant_work}
+\input{sec/3_preliminaries}
+\input{sec/4_approach}
+\input{sec/5_experiments_reorg}
+\input{sec/6_discussion}
+
+\clearpage
+\bibliographystyle{splncs04}
+\bibliography{main}
+
+\clearpage
+\input{sec/X_suppl}
+
+% ---- Bibliography ----
+%
+% BibTeX users should specify bibliography style 'splncs04'.
+% References will then be sorted and formatted in the correct style.
+%
+\end{document}

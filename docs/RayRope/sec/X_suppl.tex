@@ -1,0 +1,357 @@
+\clearpage
+\appendix
+% ECCV/LLNCS doesn't define \maketitlesupplementary (CVPR macro), so we just start the appendix here.
+% \setcounter{page}{1} % uncomment if you want appendix page numbers to restart
+
+
+% \section{Rationale}
+% \label{sec:rationale}
+% % 
+% Having the supplementary compiled together with the main paper means that:
+% % 
+% \begin{itemize}
+% \item The supplementary can back-reference sections of the main paper, for example, we can refer to \cref{sec:intro};
+% \item The main paper can forward reference sub-sections within the supplementary explicitly (e.g. referring to a particular experiment); 
+% \item When submitted to arXiv, the supplementary will already included at the end of the paper.
+% \end{itemize}
+% % 
+% To split the supplementary pages from the main paper, you can use \href{https://support.apple.com/en-ca/guide/preview/prvw11793/mac#:~:text=Delete%20a%20page%20from%20a,or%20choose%20Edit%20%3E%20Delete).}{Preview (on macOS)}, \href{https://www.adobe.com/acrobat/how-to/delete-pages-from-pdf.html#:~:text=Choose%20%E2%80%9CTools%E2%80%9D%20%3E%20%E2%80%9COrganize,or%20pages%20from%20the%20file.}{Adobe Acrobat} (on all OSs), as well as \href{https://superuser.com/questions/517986/is-it-possible-to-delete-some-pages-of-a-pdf-document}{command line tools}.
+
+\section{Implementing RayRoPE}
+\subsection{Details on Applying \ours}
+\label{supp:implement}
+As briefly discussed in Sec.~\ref{sec:ours-efficiency}, the \ours~encoding is coupled with the camera coordinates of the query tokens. Consequently, our implementation groups query tokens by their corresponding camera views to compute view-dependent encodings and attention. We detail the multiview self-attention procedure with \ours~in Algorithm~\ref{algo:ours}, which can be straightforwardly generalized to cross-attention.
+
+Given a set of input token features $\tau \in \mathbb{R}^{N \times HW \times D}$ from $N$ views, we first perform linear projections to obtain the standard query, key, and value features. Simultaneously, we project $\tau$ via linear layers $W_d$ and $W_\sigma$ to predict the ray depth $d$ and uncertainty $\sigma$, respectively (we omit bias terms in Algorithm~\ref{algo:ours} for conciseness). Based on $d$, $\sigma$, and the camera poses $P$, we construct the ray representation $\mathbf{x}$ in the global coordinate frame, as defined in Sec.~\ref{sec:ours-rays}.
+
+We then execute attention iteratively for each query camera to account for relative geometric transformations. For a specific query view $n$, we denote the corresponding query tokens and camera pose as $Q[n]$ and $P[n]$, respectively, where $[*]$ denotes indexing into a tensor. Following Eq.~\ref{eq:ours-proj}, we project all ray segments $\mathbf{x}$ into the local coordinates of the $n$-th camera, yielding projected rays $\mathbf{\tilde{x}} = \pi(P[n], \mathbf{x})$. We then compute the \ours~encoding based on the expected RoPE of these projected positions (Eq.~\ref{eq:ours-expected-rope}), obtaining an encoding tensor $\text{Enc} \in \mathbb{R}^{N\times HW \times D \times D}$. We apply the \ours~encodings to the query subset $Q[n]$, all keys and values, and the attention output (see Fig.~\ref{fig:apply-attn}). The final output tensor $O$ is formed by concatenating the processed features $\{O_1, O_2, \dots, O_N\}$ across the view dimension.
+
+
+\begin{algorithm}[t]
+\caption{Multiview Self-Attention with \ours}
+\label{algo:ours}
+\begin{algorithmic}[1]
+    % 1. INPUTS
+    % In 'algorithmic', \item[] creates an unnumbered line similar to \Statex
+    \REQUIRE
+    \item[] Number of views $N$, feature dimension $D$
+    \item[] Number of tokens along height, width $(H,W)$
+    \item[] Token features $\tau \in \mathbb{R}^{N \times HW \times D}$
+    \item[] Linear layer $W_q, W_k, W_v \in \mathbb{R}^{D \times D}$
+    \item[] Linear layer $W_d, W_\sigma \in \mathbb{R}^{D \times 1}$
+    \item[] Camera poses $P \in \mathbb{R}^{N \times 4 \times 4}$
+    % 2. OUTPUTS
+    \ENSURE
+    \item[] Output features $O \in \mathbb{R}^{N \times HW \times D}$
+
+    \item[] \hrulefill % Divider line
+    \STATE $Q,~K,~V \leftarrow W_q\tau,~W_k\tau,~W_v\tau$
+    \STATE $d,~\sigma \leftarrow \exp(W_d\tau),~\exp(W_\sigma \tau)$
+    \STATE $\mathbf{x} \leftarrow \text{get\_rays}(P,~d,~\sigma )$
+
+    \FOR{$n = 1$ \textbf{to} $N$}
+        \STATE $\mathbf{\tilde{x}} \leftarrow \pi(P[n], \mathbf{x})$
+        \STATE $\text{Enc} \leftarrow \text{get\_encoding}(\mathbf{\tilde{x}})$
+        \STATE $Q_n \leftarrow \text{Enc}^\intercal[n]Q[n]$
+        \STATE $K_n \leftarrow \text{Enc}^{-1} K$
+        \STATE $V_n \leftarrow \text{Enc}^{-1} V$
+        \STATE $O_n \leftarrow \mathrm{Attn}(Q_n, K_n, V_n)$
+        \STATE $O_n \leftarrow \text{Enc}[n]O_n$
+
+    \ENDFOR
+    \STATE $O \leftarrow \text{concatenate}(\{O_1, O_2, \dots, O_N\})$
+    \RETURN $O$
+\end{algorithmic}
+\end{algorithm}
+
+
+
+\subsection{Details on Expected RoPE}
+\label{supp:implement-expected}
+\noindent\textbf{Implementation.}
+As introduced in Sec.~\ref{sec:ours-uncertainty}, \ours\ assumes a uniform distribution for the projected position: $\tilde{\mathbf{x}} \sim U(\tilde{\mathbf{x}}^{\text{min}}, \tilde{\mathbf{x}}^{\text{max}})$. 
+For convenience, we restate Eqs.~\ref{eq:ours-expected-rope} and~\ref{eq:expected-rope-uniform} here:
+\begin{equation*}
+    \mathbb{E}_{\tilde{\mathbf{x}}}[\rho_D(\tilde{\mathbf{x}})] = \oplus_{f=1}^{D/2C} \oplus_{c=1}^{C} \mathbb{E}_{x_c}[e^{i\omega_fx_c}]
+    \tag{8}
+\end{equation*}
+\begin{equation*}
+    \quad \mathbb{E}_{x_c} [e^{i\omega x_c}] = \frac{e^{i\omega x^{\text{max}}}-e^{i\omega x^{\text{min}}}}{i\omega(x^{\text{max}}-x^{\text{min}})}
+    \tag{9}
+\end{equation*}
+To concretize this for implementation in standard deep learning frameworks, we write the complex exponential as an $SO(2)$ rotation matrix:
+\begin{equation*}
+    e^{i \omega x} = 
+    \begin{bmatrix} 
+    \cos(\omega x) & -\sin(\omega x) \\ 
+    \sin(\omega x) & \cos(\omega x) 
+    \end{bmatrix}
+\end{equation*}
+Substituting this into Eq.~\ref{eq:expected-rope-uniform} gives:
+% \\begin{equation}
+%     \\mathbb{E}_{x}[e^{i \\omega x_c}] = \\frac{1}{\\omega \\Delta x}
+%     \\begin{bmatrix} 
+%     \\sin(\\omega x^{\\text{max}}) - \\sin(\\omega x^{\\text{min}}) & \\cos(\\omega x^{\\text{max}}) - \\cos(\\omega x^{\\text{min}}) \\\\ 
+%     \\cos(\\omega x^{\\text{min}}) - \\cos(\\omega x^{\\text{max}}) & \\sin(\\omega x^{\\text{max}}) - \\sin(\\omega x^{\\text{min}})
+%     \\end{bmatrix}
+%     \\label{eq:supp-matrix-form}
+% \\end{equation}
+\begin{equation*}
+\begin{split}
+&\mathbb{E}_{x}\big[e^{i\omega x_c}\big] =
+\frac{1}{\omega (x^{\text{max}}-x^{\text{min}})} \\[4pt]
+&\times{
+\begin{bmatrix}
+\sin(\omega x^{\text{max}})-\sin(\omega x^{\text{min}}) &
+\cos(\omega x^{\text{max}})-\cos(\omega x^{\text{min}}) \\
+\cos(\omega x^{\text{min}})-\cos(\omega x^{\text{max}}) &
+\sin(\omega x^{\text{max}})-\sin(\omega x^{\text{min}})
+\end{bmatrix}
+}
+\end{split}
+\end{equation*}
+All elements in the above form are composed of standard trigonometric functions and can be computed efficiently.
+
+\noindent\textbf{Proof of Relative Position Preservation.}
+We provide a proof of Eq.~\ref{eq:expected-rope-relative}, which states that the expected RoPE depends only on the relative position between two tokens. We assume the projected positions $\tilde{\mathbf{x}}_i$ and $\tilde{\mathbf{x}}_j$ are independent random variables. Using the definition $\rho(x)=e^{i\omega x}$, we expand the expectation of the relative position encoding (the RHS of Eq.~\ref{eq:expected-rope-relative} in the main text) and show that it equals the product of the expected encodings:
+\begin{equation}
+\begin{aligned}
+    \mathbb{E}_{\tilde{\mathbf{x}}_i,\tilde{\mathbf{x}}_j}[\rho_D(\tilde{\mathbf{x}}_i-\tilde{\mathbf{x}}_j)]
+    &= \mathbb{E}_{\tilde{\mathbf{x}}_i, \tilde{\mathbf{x}}_j} \left[ e^{i\omega (\tilde{\mathbf{x}}_i - \tilde{\mathbf{x}}_j)} \right] \\
+    &= \mathbb{E}_{\tilde{\mathbf{x}}_i, \tilde{\mathbf{x}}_j} \left[ e^{i\omega \tilde{\mathbf{x}}_i} \cdot e^{-i\omega \tilde{\mathbf{x}}_j} \right] \\
+    &= \mathbb{E}_{\tilde{\mathbf{x}}_i} [ e^{i\omega \tilde{\mathbf{x}}_i} ] \cdot \mathbb{E}_{\tilde{\mathbf{x}}_j} [ e^{-i\omega \tilde{\mathbf{x}}_j} ] \\
+    &= \mathbb{E}_{\tilde{\mathbf{x}}_i} [ \rho(\tilde{\mathbf{x}}_i) ] \cdot \mathbb{E}_{\tilde{\mathbf{x}}_j} [ \rho(\tilde{\mathbf{x}}_j)^{-1} ]
+\end{aligned}
+\end{equation}
+This is equivalent to Eq.~\ref{eq:expected-rope-relative}, confirming that the attention output between two tokens with expected-RoPE embeddings is a function of their relative ray position and is independent of their absolute position.
+
+
+
+\section{Experimental Details}
+\noindent \textbf{LVSM}. We adapt the LVSM~\cite{lvsm} model by following the codebase released by PRoPE~\cite{prope}. In all of our experiments, we use 6 transformer layers and a feedforward dimension of 1024. We set the attention feature dimension to 1152, distributed over 8 attention heads. This yields a smaller version of LVSM with around 47M parameters. We train on 2 GPUs with a total batch size of 8. For all datasets, we fix the number of reference views to 2 and the number of supervised views to 1. We normalize all input camera poses such that the first view's extrinsics are the identity. We train exclusively at $(256, 256)$ resolution.
+
+Following LVSM, we use the same train/test split for RE10K~\cite{re10k} as in pixelSplat~\cite{pixelsplat}. For Objaverse~\cite{objaverse}, we use a high-quality subset of size 80K filtered by LGM~\cite{lgm}. We randomly sample 10\% of scenes as a held-out validation set. For each scene, we randomly sample 8 sets of elevation and azimuth viewing angles. For each viewing angle, we construct three cameras with a random field of view and a random distance from the world center. For CO3D~\cite{co3d}, we follow the split in~\cite{camera_as_rays}. We train on 41 categories and evaluate on held-out scenes within the same categories. We also evaluate on the 10 held-out categories in Sec.~\ref{sec:add-result}.
+
+To train the larger LVSM model (the bottom two rows in Table~\ref{tab:nvs-results}), we use 12 transformer layers and set the feedforward dimension to 3072. This results in a model with around 150M parameters. We train with a total batch size of 64, distributed over 8 GPUs. All other configurations are kept the same.
+
+\noindent \textbf{Unimatch}. We adapt the official codebase~\cite{unimatch}. We set the attention feature dimension to 144 and train with an effective batch size of 16. All other training and evaluation configurations are kept exactly the same as in the original paper.
+
+\noindent \textbf{TokenGS}. Following the official implementation \cite{tokengs}, we train on the DL3DV-10K~\cite{dl3dv} dataset and evaluate on the DL3DV-10K Benchmark dataset. We set the feature dimension to 1152. All other configurations are kept consistent with the paper: we first train at $(256, 256)$ resolution with 1024 latent 3DGS tokens for 150K iterations, then finetune at $(256, 448)$ resolution with 4096 3DGS tokens for 10K iterations. We use a batch size of 64 and 4 input views during training. For all evaluations, we apply the test-time tuning to the predicted 3DGS.
+
+We apply \ours{} to the multi-view self-attention and the image-to-3DGS cross-attention. Since the 3DGS latent tokens (i.e., query tokens) in cross-attention do not have any explicit positions, we skip the query-frame projection process and only apply ray encoding to the image features in the global coordinate system. Using the global coordinate system is acceptable here because TokenGS predicts 3DGS in the same global coordinate system, making $SE(3)$ invariance inherently infeasible. We apply PRoPE with the same scheme.
+
+\noindent \textbf{EscherNet}. We train and evaluate on a different dataset (DL3DV-10K) from the original work. We use 3 input views and 3 target views during training. We train each model for 70K iterations with an effective batch size of 32.
+
+
+
+
+% \section{Runtime Efficiency}
+
+% Although our method necessitates computing $N$ sets of encodings and group-wise attention (Sec.~\ref{supp:implement}), we empirically find that \ours~exhibits efficiency highly comparable to the baselines. We benchmark the runtime of \ours~against the regular 2D RoPE with patch indices (xy-RoPE~\cite{2drope}) and PRoPE~\cite{prope}. We utilize the identical LVSM architecture employed in the main experiment. We measure the wall-clock time per iteration for both the inference and training phases. All profiling was performed on a single NVIDIA RTX A6000 GPU. The quantitative results are summarized in Fig.~\ref{fig:runtime}.
+
+% In the top row of Fig.~\ref{fig:runtime}, we fix the number of views to 3 and compare the per-iteration runtime. We observe only a marginal runtime overhead (13\% during inference and 4\% during training relative to PRoPE). This suggests that the geometric precision offered by RayRoPE is achieved with marginal cost to system throughput. The bottom row of Fig.~\ref{fig:runtime} demonstrates that RayRoPE maintains computational efficiency as the number of input views increases. We observe that the scaling trend are the same across all methods, indicating that our approach scales effectively alongside the baselines.
+
+% \begin{figure}[t]
+%   \centering
+%   \includegraphics[width=\columnwidth]{figs/efficiency_summary.png}
+%   \caption{ \textbf{Comparison on runtime efficiency}. RayRoPE maintains a runtime efficiency highly comparable to PRoPE, with only a marginal overhead.}
+%   \label{fig:runtime}
+% \end{figure}
+
+
+\section{Analysis of Attention Similarity}
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=0.95\textwidth]{figs/analyze_freq.pdf}
+  \caption{\textbf{Analysis of attention similarities as the ray position varies}. We plot attention similarities between two patches as their relative position varies in three settings. The top row illustrates each setting from a top-down view: \textbf{(a)} The cameras are translated by $\Delta x$. \textbf{(b)} The cameras are rotated by $\Delta \theta$. \textbf{(c)} Both patches observe the same 3D point at depth 1. We fix the predicted depth for the first patch $d_1$ to 1, while varying the predicted depth for the second patch $d_2$ and the predicted $\sigma$.}
+  \label{fig:analyze-freq}
+\end{figure*}
+To better understand the behavior of \ours, we study the attention similarity between two image patches at the centers of two cameras under three different types of relative pose changes. We illustrate these settings in Fig.~\ref{fig:analyze-freq} and plot the attention similarity computed with \ours~as the relative pose varies. The attention similarity is given by $\mathbf{q}^\intercal_1 \, \rho(\tilde{\mathbf{x}}_1 - \tilde{\mathbf{x}}_2)\mathbf{k}_2$ (see Eq.~\ref{eq:ours-attn}). To isolate the effect of positional encoding, we manually set the query and key features to vectors of constant value 1. Higher attention similarity indicates stronger mutual attention between the patches.
+
+In setting (a), we start with two identical cameras and translate the second camera along the $x$-axis by a varying amount $\Delta x$, while keeping the rotation, predicted depths, and uncertainties identical. Similarly, in setting (b), we rotate the second camera while keeping all other parameters fixed. In both scenarios, the attention similarity is maximized initially (when the two patches are identical). It then decreases at long range as the relative pose change increases, while oscillating at short range. The oscillations are a result of the higher-frequency channels in the multi-frequency similarities. In setting (c), we fix the poses of both cameras such that the two central patches observe the same 3D point at $(0, 0, 1)$ (depth 1). We fix the predicted depth $d_1$ for the first camera, while varying the predicted depth $d_2$ for the second camera and the uncertainty $\sigma$ for both cameras. The similarity is maximized when $d_2=1$, \ie, when the two ray segments encode the same 3D point. As $d_2$ deviates from the ground-truth depth, the similarity decreases with oscillations. This highlights that \ours~assigns higher similarity to image patches that observe the same 3D point. Furthermore, as the uncertainty $\sigma$ increases, the high-frequency oscillations are smoothed out, demonstrating how \ours~avoids unstable high-frequency encodings when uncertainties are high.
+
+
+% \\section{Analysis of Emergent Depth}
+% \\begin{figure*}[t]
+%   \\centering
+%   \\includegraphics[width=1.0\\textwidth]{figs/depth_analysis_supp_new.pdf}
+%   \\caption{ \\textbf{Left: Error on predicted depths vs predicted uncertainties}. In deeper layers (Layer 4--6), the depth errors and uncertainties are strongly positively correlated, demonstrating that the model predicted higher uncertainty for depth with lower confidence. \\textbf{Right: Predicted depths and uncertainties across all layers}. The model predicts depths that aligns reasonably with the ground-truth.}
+%   \\label{fig:depth-analysis}
+% \\end{figure*}
+% We further analyze the behavior of the depth prediction in \\ours. We compute the corresponding predicted depth and compare it with the ground-truth depths from the CO3D\\cite{co3d} dataset. For each image, we compute the mean absolute relative difference (Abs. Rel.) between the predicted depths at each attention layer and the ground-truth depths. 
+
+% In the left subplot of Figure~\\ref{fig:depth-analysis}, we plot the Abs. Rel. error against the corresponding predicted uncertainty, where each point represent predicted depth of one image at one layer. The points are grouped by layers in different colors. In the initial layers (Layer 1--3), where the feature representation remain coarse, the model constantly predicts high uncertainties. In the later layers (Layer 4--6), we observe a strong positive correlation between depth error and uncertainty, indicating that the model assigns higher uncertainty to predictions with lower confidence. \\ours~encoding subsequently model such uncertainty by computing the expected RoPE. 
+
+% The right panel of Fig.~\\ref{fig:depth-analysis} visualizes the evolution of predicted depth and uncertainty maps across all six layers on an example scene. In later layers, we observe the emergence of geometrically plausible depth maps, despite the absence of depth supervision. This result supports the conclusion that \\ours~leverages depth predictions in a geometrically meaningful manner.
+
+
+
+\section{Additional Results}
+\label{sec:add-result}
+% \noindent\textbf{Application to a Multi-view Diffusion Model.}
+% We apply \ours{} to EscherNet~\cite{cape}, a large ($\sim$800M parameters) multi-view conditioned diffusion model for novel view synthesis. Unlike LVSM that applies self-attention on all views, EscherNet performs cross-attention between reference and target views. We replace the original CaPE positional encoding in EscherNet with PRoPE or \ours{}, and train/evaluate the resulting variants on DL3DV~\cite{dl3dv}. Given a varying number of reference views, the model generates three target views, and we evaluate the results using standard metrics. The results are summarized in Table~\ref{tab:eschernet} and illustrated in Fig.~\ref{fig:example-eschernet}. Across different numbers of reference views, \ours{} consistently outperforms both the original model and the PRoPE variant, with the performance gap increasing as the number of reference views grows. These results verifies the effectiveness of \ours \ when scaled to larger model and a greater number of views.
+
+\noindent\textbf{Generalization to varying reference views.}
+As briefly introduced in Sec.~\ref{sec:exp-analysis}, we evaluate LVSM models trained with 2 reference views using a varying number of reference views at test time (zero-shot). We present the full results in Fig.~\ref{fig:var-ref-views}. Across three datasets, \ours{} outperforms all baselines in most settings. In particular, \ours{}' advantage over existing camera-based encodings (e.g., PRoPE, GTA) widens as the number of reference views increases, demonstrating stronger robustness when generalizing to unseen settings.
+
+\noindent\textbf{Generalization to out-of-domain scenes.}
+We also present full results for domain generalization in Table~\ref{tab:domain-gen}. For models trained on CO3D, we evaluate on RE10K, Objaverse, and the 10 held-out categories of CO3D. On Objaverse and RE10K, while all methods' performance degrades due to the distribution gap, \ours{} maintains its advantage over other methods. These results show that although \ours{} relies on depth prediction for geometric adaptiveness, it remains robust on out-of-distribution scenes.
+
+\noindent\textbf{Radial vs. compound pose variations.}
+We evaluate the LVSM models across different types of pose variations between reference and target views on Objaverse~\cite{objaverse}. We distinguish between \textit{radial variations}, where views share viewing angles (elevation and azimuth) but differ in intrinsics and radius to world center, and \textit{compound variations}, which introduce additional changes in viewing angles.
+
+We report performance on these subsets in Table~\ref{tab:nvs-objv-radsph}. We observe that for targets with only radial variations, ray-based encodings (\ours~, RoPE on rays) significantly outperform camera-based baselines (GTA, PRoPE). For the radial variations only subset, the rays from reference views and target views overlap significantly. The primary synthesis challenge shifts toward the accurate reconstruction of high-frequency texture details from reference views with the same rotation. This performance gap highlights that by adopting multi-frequency encodings, \ours{} enables the attention mechanism to better reason with and transfer fine-grained details present in the reference features.
+
+
+
+
+
+
+%%% EscherNet Results
+
+\begin{figure*}
+  \centering
+  \includegraphics[width=\textwidth]{figs/collated_manual_ttt_4view.png}
+
+  \caption{\textbf{Qualitative Results on TokenGS}. TokenGS takes 4 input views (left) and predicts the 3DGS for the scene. On the right, we compare renderings of the output Gaussians from different model variants. The model with \ours{} produces Gaussian splats that render images with better visual quality.}
+  \label{fig:example-tokengs}
+\end{figure*}
+
+\begin{figure*}
+  \centering
+  \includegraphics[width=\textwidth]{figs/eschernet.pdf}
+
+  \caption{\textbf{Qualitative Results on EscherNet}. EscherNet conditions on 3 reference views (left) and generates target views (right) given the specified camera. With \ours{}, the model can generate target views with better visual quality and greater 3D consistency.}
+  \label{fig:example-eschernet}
+\end{figure*}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\columnwidth]{figs/var_ref_views.png}
+  \caption{\textbf{Effect of varying the number of reference views.} We evaluate the LVSM model with different encodings using a varying number of reference views, while the models are trained with only 2 reference views. As the number of reference views increases, performance can increase initially (more context) but decreases later due to out-of-distribution inputs. \ours{} performs best across all settings, showing strong robustness to out-of-distribution inputs.}
+  \label{fig:var-ref-views}
+\end{figure}
+
+\clearpage
+
+\begin{table}[t]
+\centering
+% \scriptsize
+\tiny
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{l|ccc|ccc|ccc}
+\toprule
+\multirow{2}{*}{\raisebox{-0.8ex}{Method}}
+  & \multicolumn{3}{c|}{CO3D Unseen Categories}
+  & \multicolumn{3}{c|}{Objaverse}
+  & \multicolumn{3}{c}{RE10K} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}\cmidrule(lr){8-10}
+ & PSNR$\uparrow$ & LPIPS$\downarrow$ & SSIM$\uparrow$
+ & PSNR$\uparrow$ & LPIPS$\downarrow$ & SSIM$\uparrow$
+ & PSNR$\uparrow$ & LPIPS$\downarrow$ & SSIM$\uparrow$ \\
+\midrule
+Plucker raymap 
+ &17.08 &0.639 &0.579 &10.81 &0.523 &0.714 &15.78 &0.680 &0.493 \\
+RoPE on rays 
+ &17.57 &0.593 &0.560 &14.22 &0.394 &0.762 &19.00 &0.437 &0.578 \\
+GTA~\cite{gta}            
+ &16.99 &0.576 &0.585 &14.44 &0.342 &0.753 &18.36 &0.460 &0.568 \\
+PRoPE~\cite{prope}          
+ &18.28 &0.488 &0.608 &15.56 &0.327 &0.767 &19.21 &0.383 &0.588 \\
+\ours        
+ &\textbf{19.31} &\textbf{0.422} &\textbf{0.636} &\textbf{15.88} &\textbf{0.322} &\textbf{0.774} &\textbf{20.78} &\textbf{0.299} &\textbf{0.655} \\
+\bottomrule
+\end{tabular}
+}
+\caption{\textbf{Generalization to out-of-domain scenes.} We take the LVSM model trained on CO3D and evaluate it zero-shot on Objaverse, RE10K, and the held-out categories of CO3D. Even on out-of-domain scenes, \ours{} consistently outperforms the baseline methods.}
+\label{tab:domain-gen}
+\end{table}
+
+
+
+
+\begin{table*}[t]
+\centering
+% \scriptsize
+\tiny
+\resizebox{0.8\textwidth}{!}{%
+\begin{tabular}{l|ccc| ccc}
+\toprule
+\multirow{2}{*}{\raisebox{-0.8ex}{Method}}
+  & \multicolumn{3}{c|}{Radial pose variations only}
+  & \multicolumn{3}{c}{Compound pose variations} \\
+\cmidrule(lr){2-7}
+ & PSNR$\uparrow$ & LPIPS$\downarrow$ & SSIM$\uparrow$
+ & PSNR$\uparrow$ & LPIPS$\downarrow$ & SSIM$\uparrow$ \\
+\midrule
+Plucker raymap 
+ &22.76 &0.227 &0.862
+ &18.93 &0.304 &0.832 \\
+RoPE on rays 
+ &28.50 &0.055 &0.937
+ &20.47 &0.159 &0.878 \\
+GTA~\cite{gta}            
+ &26.71 &0.090 &0.914
+ &20.39 &0.164 &0.876 \\
+PRoPE~\cite{prope}          
+ &27.54 &0.072 &0.924
+ &20.60 &0.157 &0.879 \\
+\ours        
+ &\textbf{28.94} &\textbf{0.047} &\textbf{0.943}
+ &\textbf{20.69} &\textbf{0.153} &\textbf{0.880} \\
+\bottomrule
+\end{tabular}
+}
+\caption{\textbf{Comparison on different types of target view changes on Objaverse~\cite{objaverse}}. The radial pose variation subset contains target views with the same viewing angle (elevation and azimuth) as one of the reference views but different intrinsics and radius. For compound pose variations, the viewing angles are also different. Multi-frequency encodings allow \ours~to significantly outperform camera-based methods (PRoPE, GTA).}
+\label{tab:nvs-objv-radsph}
+\end{table*}
+
+
+
+
+
+
+
+
+\newpage
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{figs/extra_pred_depths/apple.png}\\[0.5em]
+  \includegraphics[width=\textwidth]{figs/extra_pred_depths/backpack.png}\\[0.5em]
+  \includegraphics[width=\textwidth]{figs/extra_pred_depths/glass.png}\\[0.5em]
+  \includegraphics[width=\textwidth]{figs/extra_pred_depths/hairdryer.png}
+
+  \caption{\textbf{Additional predicted depth visualizations}. We visualize the per-layer depth and uncertainty predictions by \ours{} on 4 additional example scenes from CO3D. Overall, the Layer 5 depth prediction matches the ground truth most closely. The predicted uncertainty is higher (lighter color) in earlier layers and lower in later layers, agreeing with our analysis in Fig.~\ref{fig:predicted_d}.}
+  \label{fig:extra-pred-depths}
+\end{figure*}
+
+\begin{figure*}
+  \centering
+  \includegraphics[width=\textwidth]{figs/co3d_seen_final.png}
+
+  \caption{\textbf{Additional examples from CO3D}. Following Fig. \ref{fig:nvs-example}, we show additional qualitative comparison examples from CO3D.}
+  \label{fig:example-co3d}
+\end{figure*}
+
+\begin{figure*}
+  \centering
+  \includegraphics[width=\textwidth]{figs/re10k_final.png}
+
+  \caption{\textbf{Additional examples from RE10K}. Following Fig.~\ref{fig:nvs-example}, we show additional qualitative comparison examples from RE10K.}
+  \label{fig:example-re10k}
+\end{figure*}
+
+\begin{figure*}
+  \centering
+  \includegraphics[width=\textwidth]{figs/objaverse_final.png}
+
+  \caption{\textbf{Additional examples from Objaverse}. The top three rows show target views with radial variations only, while the bottom three rows show target views with compound variations.}
+  \label{fig:example-objv}
+\end{figure*}
+
+% \\section{Analysis on RayRoPE}
+
+% vs frequency\\
+% vs uncertainty\\
+

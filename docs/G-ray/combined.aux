@@ -1,0 +1,365 @@
+\relax 
+\providecommand\hyper@newdestlabel[2]{}
+\providecommand\HyField@AuxAddToFields[1]{}
+\providecommand\HyField@AuxAddToCoFields[2]{}
+\@writefile{lof}{\contentsline {figure}{\numberline {1}{\ignorespaces Overview of G-ray{} under camera heterogeneity. Top, representative configurations include (a) distributed camera collections, (b) rigid multi-camera rigs, and (c) variable-FoV cameras. Middle, G-ray{} uses camera-local ray angles as positional coordinates across FoVs and projection models, illustrated by horizontal- and vertical-angle maps. Bottom, qualitative examples show 16-view 3D reconstruction on ScanNet++ from mixed non-pinhole DSLR and pinhole iPhone inputs, and NVS on RE10K under controlled FoV variation ($z{=}2.0$), with per-example PSNR values in dB. The top-row configurations illustrate application settings, not the capture setups of the bottom-row examples.}}{1}{figure.1}\protected@file@percent }
+\newlabel{fig:overview}{{1}{1}{Overview of \method {} under camera heterogeneity. Top, representative configurations include (a) distributed camera collections, (b) rigid multi-camera rigs, and (c) variable-FoV cameras. Middle, \method {} uses camera-local ray angles as positional coordinates across FoVs and projection models, illustrated by horizontal- and vertical-angle maps. Bottom, qualitative examples show 16-view 3D reconstruction on ScanNet++ from mixed non-pinhole DSLR and pinhole iPhone inputs, and NVS on RE10K under controlled FoV variation ($z{=}2.0$), with per-example PSNR values in dB. The top-row configurations illustrate application settings, not the capture setups of the bottom-row examples}{figure.1}{}}
+\citation{lin2024bip3d,pan2023ariadt,caesar2020nuscenes,yang2026uavff3d}
+\citation{wang2013surveillance,natarajan2015multicamera,li2018megadepth,schops2017eth3d,yeshwanth2023scannetpp,zhou2024coped,hou2025agcdrive}
+\citation{pan2023ariadt,caesar2020nuscenes,xiao2021pandaset,zhou2026xlens}
+\citation{wang2013surveillance,natarajan2015multicamera,amosa2023multicamera}
+\citation{ganesan2026unidac,guo2026panovggt}
+\citation{zhang2000calib,rameau2022mccalib}
+\citation{schonberger2016sfm,yao2018mvsnet}
+\citation{wang2025vggt,wang2026vggtomega}
+\citation{wang2024dust3r,leroy2024mast3r,cabon2025mustr3r,wang2025vggt,yang2025fast3r,wang2025pi3,lin2026da3,keetha2025mapanything,jin2024lvsm}
+\citation{vaswani2017attention,dosovitskiy2021vit,su2021roformer,heo2024rope2d,liu2021swin,wu2021irpe,chu2021cpe}
+\citation{sitzmann2021light,jin2024lvsm,yin2026raype}
+\citation{shu2023p3dpe}
+\citation{keetha2025mapanything}
+\citation{su2021roformer,miyato2023gta,li2025prope}
+\citation{kenney2026dppe,zhang2026ucpe}
+\citation{miyato2023gta,li2025prope}
+\citation{wu2026rayrope,xie2026urope,jin2026crepe}
+\citation{miyato2023gta}
+\citation{wu2026rayrope}
+\citation{jin2024lvsm}
+\@writefile{toc}{\contentsline {section}{\numberline {I}Introduction}{2}{section.1}\protected@file@percent }
+\newlabel{sec:intro}{{I}{2}{Introduction}{section.1}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {2}{\ignorespaces Cross-projection phase mismatch and ray-angle consistency. Wide- and tele-FoV projections map the same camera-local ray pair to different image-plane displacements, yielding unequal relative phases (left). G-ray{} instead uses ray-angle coordinate differences, so the same ray pair induces the same relative phase across projections (right).}}{2}{figure.2}\protected@file@percent }
+\newlabel{fig:image_plane_problem}{{2}{2}{Cross-projection phase mismatch and ray-angle consistency. Wide- and tele-FoV projections map the same camera-local ray pair to different image-plane displacements, yielding unequal relative phases (left). \method {} instead uses ray-angle coordinate differences, so the same ray pair induces the same relative phase across projections (right)}{figure.2}{}}
+\citation{tiradogarin2025anycalib}
+\citation{li2018megadepth,schops2017eth3d,yeshwanth2023scannetpp}
+\citation{caesar2020nuscenes,xiao2021pandaset,pan2023ariadt}
+\citation{wang2013surveillance,natarajan2015multicamera,amosa2023multicamera}
+\citation{song2013sparsecamera,natarajan2015multicamera,amosa2023multicamera}
+\citation{guo2026panovggt}
+\citation{ganesan2026unidac}
+\citation{zhou2026xlens}
+\citation{yang2026uavff3d}
+\citation{schonberger2016sfm,yao2018mvsnet}
+\citation{mildenhall2020nerf,kerbl2023gaussians}
+\citation{natarajan2015multicamera,amosa2023multicamera}
+\citation{wang2024dust3r}
+\citation{leroy2024mast3r}
+\citation{cabon2025mustr3r}
+\citation{wang2025vggt}
+\citation{wang2026vggtomega,wang2025pi3,yang2025fast3r,lin2026da3,keetha2025mapanything}
+\citation{charatan2024pixelsplat,chen2024mvsplat}
+\citation{jin2024lvsm}
+\citation{wang2022detr3d,liu2022petr,li2022bevformer,wang2023streampetr}
+\@writefile{toc}{\contentsline {section}{\numberline {II}Related Work}{3}{section.2}\protected@file@percent }
+\newlabel{sec:related}{{II}{3}{Related Work}{section.2}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {II-A}}Camera Heterogeneity in 3D Perception}{3}{subsection.2.1}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {II-B}}Classical and Feed-Forward Visual Geometry}{3}{subsection.2.2}\protected@file@percent }
+\citation{vaswani2017attention,dosovitskiy2021vit}
+\citation{liu2021swin,wu2021irpe}
+\citation{chu2021cpe}
+\citation{fan2024vitar}
+\citation{su2021roformer}
+\citation{heo2024rope2d}
+\citation{shu2023p3dpe,sitzmann2021light}
+\citation{keetha2025mapanything}
+\citation{wang2025pi3}
+\citation{liu2026worldmirror}
+\citation{peng2025omnivggt}
+\citation{yin2026raype,jin2026crepe,zhang2026ucpe}
+\citation{miyato2023gta}
+\citation{li2025prope}
+\citation{kenney2026dppe}
+\citation{wu2026rayrope}
+\citation{xie2026urope}
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {II-C}}Positional Encoding for Vision Transformers}{4}{subsection.2.3}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {II-D}}Camera-Aware Encoding in Multi-View Transformers}{4}{subsection.2.4}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{\numberline {\mbox  {II-D}0a}Absolute camera encodings}{4}{paragraph.2.4.0.1}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{\numberline {\mbox  {II-D}0b}Relative camera encodings}{4}{paragraph.2.4.0.2}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{\numberline {III}Ray-Level Relative Geometric Position Encoding}{4}{section.3}\protected@file@percent }
+\newlabel{sec:method}{{III}{4}{Ray-Level Relative Geometric Position Encoding}{section.3}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {III-A}}Problem Formulation}{4}{subsection.3.1}\protected@file@percent }
+\newlabel{subsec:problem}{{\mbox  {III-A}}{4}{Problem Formulation}{subsection.3.1}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {3}{\ignorespaces G-ray{} from image-to-ray geometry to ray-level relative attention. (A) View-specific unprojection and normalization convert an image-plane positional sample to a camera-local unit ray, using pinhole intrinsics or a non-pinhole unit-ray map. (B) Horizontal and vertical angles, computed with $\operatorname  {atan2}$, form ray-angle coordinate maps and parameterize multi-frequency block rotations. (C) Queries, keys, and values are rotated before attention, followed by the inverse query rotation on the output.}}{5}{figure.3}\protected@file@percent }
+\newlabel{fig:method}{{3}{5}{\method {} from image-to-ray geometry to ray-level relative attention. (A) View-specific unprojection and normalization convert an image-plane positional sample to a camera-local unit ray, using pinhole intrinsics or a non-pinhole unit-ray map. (B) Horizontal and vertical angles, computed with $\operatorname {atan2}$, form ray-angle coordinate maps and parameterize multi-frequency block rotations. (C) Queries, keys, and values are rotated before attention, followed by the inverse query rotation on the output}{figure.3}{}}
+\newlabel{eq:rotary_phase}{{1}{5}{Problem Formulation}{equation.1}{}}
+\newlabel{eq:image_to_ray_map}{{2}{5}{Problem Formulation}{equation.2}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {III-B}}Ray-Angle Coordinates}{5}{subsection.3.2}\protected@file@percent }
+\newlabel{subsec:angle}{{\mbox  {III-B}}{5}{Ray-Angle Coordinates}{subsection.3.2}{}}
+\newlabel{eq:camera_ray}{{3}{5}{Ray-Angle Coordinates}{equation.3}{}}
+\newlabel{eq:thetax}{{4}{5}{Ray-Angle Coordinates}{equation.4}{}}
+\newlabel{eq:thetay}{{5}{5}{Ray-Angle Coordinates}{equation.5}{}}
+\newlabel{eq:fisheye}{{6}{6}{Ray-Angle Coordinates}{equation.6}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {III-C}}Relative Angular Attention}{6}{subsection.3.3}\protected@file@percent }
+\newlabel{subsec:operator}{{\mbox  {III-C}}{6}{Relative Angular Attention}{subsection.3.3}{}}
+\newlabel{eq:rotation}{{7}{6}{Relative Angular Attention}{equation.7}{}}
+\newlabel{eq:frequency}{{8}{6}{Relative Angular Attention}{equation.8}{}}
+\newlabel{eq:angular_phase}{{9}{6}{Relative Angular Attention}{equation.9}{}}
+\newlabel{eq:qkv}{{11}{6}{Relative Angular Attention}{equation.11}{}}
+\newlabel{eq:relative}{{12}{6}{Relative Angular Attention}{equation.12}{}}
+\newlabel{eq:output}{{13}{6}{Relative Angular Attention}{equation.13}{}}
+\newlabel{eq:relative_angular_phase}{{14}{6}{Relative Angular Attention}{equation.14}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {4}{\ignorespaces Integrating G-ray{} with existing rotary encodings. (A) Grid-index coordinates in RoPE or GTA, or query-camera projected-pixel coordinates in RayRoPE, are replaced by camera-local ray-angle coordinates. (B) Ray-angle differences determine relative phases within the existing attention interface, while the host encoding's complementary geometric components are retained. Each variant is trained independently.}}{6}{figure.4}\protected@file@percent }
+\newlabel{fig:replacement}{{4}{6}{Integrating \method {} with existing rotary encodings. (A) Grid-index coordinates in RoPE or GTA, or query-camera projected-pixel coordinates in RayRoPE, are replaced by camera-local ray-angle coordinates. (B) Ray-angle differences determine relative phases within the existing attention interface, while the host encoding's complementary geometric components are retained. Each variant is trained independently}{figure.4}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {III-D}}Properties and Requirements}{6}{subsection.3.4}\protected@file@percent }
+\newlabel{subsec:properties}{{\mbox  {III-D}}{6}{Properties and Requirements}{subsection.3.4}{}}
+\newlabel{subsec:attn_diag}{{\mbox  {III-D}1}{6}{Projection-Invariant Positional Consistency}{subsubsection.3.4.1}{}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {\mbox  {III-D}1}Projection-Invariant Positional Consistency}{6}{subsubsection.3.4.1}\protected@file@percent }
+\newlabel{eq:relative_phase}{{15}{6}{Projection-Invariant Positional Consistency}{equation.15}{}}
+\citation{fan2024vitar}
+\@writefile{lof}{\contentsline {figure}{\numberline {5}{\ignorespaces Cross-view attention under controlled FoV variation on ETH3D. The top two rows show wide-FoV images and their resized narrow-FoV crops. Red rectangles mark the shared FoV, and dashed lines link each region to its crop. Attention maps average wide-to-narrow responses over global-attention blocks and heads. The right column shows position-only priors (PE-only), computed for the rotary encodings using constant query and key features before rotation. In the weakly textured examples, G-ray{} concentrates attention more clearly within the shared FoV than grid-index RoPE. Its PE-only prior reflects angular alignment, whereas the grid-index prior is nearly uniform.}}{7}{figure.5}\protected@file@percent }
+\newlabel{fig:attention}{{5}{7}{Cross-view attention under controlled FoV variation on ETH3D. The top two rows show wide-FoV images and their resized narrow-FoV crops. Red rectangles mark the shared FoV, and dashed lines link each region to its crop. Attention maps average wide-to-narrow responses over global-attention blocks and heads. The right column shows position-only priors (PE-only), computed for the rotary encodings using constant query and key features before rotation. In the weakly textured examples, \method {} concentrates attention more clearly within the shared FoV than grid-index RoPE. Its PE-only prior reflects angular alignment, whereas the grid-index prior is nearly uniform}{figure.5}{}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {\mbox  {III-D}2}Resolution-Independent Coordinate Range}{7}{subsubsection.3.4.2}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {\mbox  {III-D}3}Calibration Requirement}{7}{subsubsection.3.4.3}\protected@file@percent }
+\citation{jin2024lvsm}
+\citation{miyato2023gta}
+\citation{wu2026rayrope}
+\citation{xiao2021pandaset}
+\citation{schops2017eth3d}
+\citation{yeshwanth2023scannetpp}
+\citation{zhou2018realestate10k}
+\citation{deitke2023objaverse}
+\citation{wang2025pi3}
+\citation{sturm2012tum}
+\citation{butler2012sintel}
+\citation{geiger2012kitti}
+\citation{azinovic2022neuralrgbd}
+\citation{shotton2013scenes}
+\citation{jensen2014dtu}
+\citation{schops2017eth3d}
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {III-E}}Coordinate Replacement in Existing Encodings}{8}{subsection.3.5}\protected@file@percent }
+\newlabel{subsec:replacement}{{\mbox  {III-E}}{8}{Coordinate Replacement in Existing Encodings}{subsection.3.5}{}}
+\@writefile{toc}{\contentsline {section}{\numberline {IV}Experiments}{8}{section.4}\protected@file@percent }
+\newlabel{sec:experiments}{{IV}{8}{Experiments}{section.4}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {IV-A}}Experimental Setup}{8}{subsection.4.1}\protected@file@percent }
+\newlabel{subsec:setup}{{\mbox  {IV-A}}{8}{Experimental Setup}{subsection.4.1}{}}
+\@writefile{toc}{\contentsline {paragraph}{\numberline {\mbox  {IV-A}0a}Datasets}{8}{paragraph.4.1.0.1}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{\numberline {\mbox  {IV-A}0b}Metrics}{8}{paragraph.4.1.0.2}\protected@file@percent }
+\citation{wang2025vggt}
+\citation{jin2024lvsm}
+\citation{wang2025pi3}
+\citation{keetha2025mapanything}
+\citation{lin2026da3}
+\citation{wang2025pi3}
+\citation{wang2025vggt}
+\citation{wang2026vggtomega}
+\citation{tiradogarin2025anycalib}
+\citation{miyato2023gta}
+\citation{li2025prope}
+\citation{wu2026rayrope}
+\citation{wang2025pi3}
+\citation{liu2026worldmirror}
+\citation{keetha2025mapanything}
+\citation{lin2026da3}
+\citation{lin2026da3}
+\citation{keetha2025mapanything}
+\citation{wang2025pi3}
+\citation{wang2025vggt}
+\citation{wang2026vggtomega}
+\citation{peng2025omnivggt}
+\citation{liu2026worldmirror}
+\citation{wang2025pi3}
+\citation{wang2025pi3}
+\citation{keetha2025mapanything}
+\citation{wang2025vggt}
+\citation{wang2026vggtomega}
+\citation{jin2024lvsm}
+\citation{li2025prope}
+\citation{miyato2023gta}
+\citation{wu2026rayrope}
+\citation{jin2024lvsm}
+\citation{li2025prope}
+\citation{miyato2023gta}
+\citation{wu2026rayrope}
+\@writefile{toc}{\contentsline {paragraph}{\numberline {\mbox  {IV-A}0c}Implementation}{9}{paragraph.4.1.0.3}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{\numberline {\mbox  {IV-A}0d}Baselines}{9}{paragraph.4.1.0.4}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {IV-B}}Multi-View 3D Reconstruction}{9}{subsection.4.2}\protected@file@percent }
+\newlabel{subsec:recon}{{\mbox  {IV-B}}{9}{Multi-View 3D Reconstruction}{subsection.4.2}{}}
+\newlabel{subsec:recon_hetero}{{\mbox  {IV-B}1}{9}{Heterogeneous Protocols}{subsubsection.4.2.1}{}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {\mbox  {IV-B}1}Heterogeneous Protocols}{9}{subsubsection.4.2.1}\protected@file@percent }
+\newlabel{subsec:pi3_protocol}{{\mbox  {IV-B}2}{9}{Homogeneous Pinhole 3D Reconstruction Protocols}{subsubsection.4.2.2}{}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {\mbox  {IV-B}2}Homogeneous Pinhole 3D Reconstruction Protocols}{9}{subsubsection.4.2.2}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {IV-C}}Coordinate Replacement in Novel View Synthesis}{9}{subsection.4.3}\protected@file@percent }
+\newlabel{subsec:nvs}{{\mbox  {IV-C}}{9}{Coordinate Replacement in Novel View Synthesis}{subsection.4.3}{}}
+\@writefile{toc}{\contentsline {paragraph}{\numberline {\mbox  {IV-C}0a}RealEstate10K}{9}{paragraph.4.3.0.1}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{\numberline {\mbox  {IV-C}0b}Objaverse}{9}{paragraph.4.3.0.2}\protected@file@percent }
+\@writefile{lot}{\contentsline {table}{\numberline {I}{\ignorespaces Mean 50-view 3D reconstruction results across mixed-projection ScanNet++, PandaSet, and ETH3D under controlled FoV variation. The w/C group receives external calibration through each model's supported interface; WorldMirror uses pinhole intrinsics, while the other three methods receive calibrated ray maps. The w/o C group receives no external calibration and includes image-only methods and G-ray{} with AnyCalib-estimated ray maps. Bold and underlined values indicate the best and second-best results in each column.}}{10}{table.1}\protected@file@percent }
+\newlabel{tab:recon_main}{{I}{10}{Mean 50-view 3D reconstruction results across mixed-projection ScanNet++, PandaSet, and ETH3D under controlled FoV variation. The w/C group receives external calibration through each model's supported interface; WorldMirror uses pinhole intrinsics, while the other three methods receive calibrated ray maps. The w/o C group receives no external calibration and includes image-only methods and \method {} with AnyCalib-estimated ray maps. Bold and underlined values indicate the best and second-best results in each column}{table.1}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {6}{\ignorespaces Mean 3D reconstruction performance across mixed-projection ScanNet++, PandaSet, and ETH3D with 2 to 50 input views. ScanNet++ uses ray-depth metrics. The dashed G-ray{} curves use AnyCalib-estimated ray maps. Table~\ref {tab:recon_main} gives the 50-view results. Lower is better for pointmap, ray-direction, depth, and pose errors. Higher is better for point and depth inlier rates.}}{10}{figure.6}\protected@file@percent }
+\newlabel{fig:recon_views}{{6}{10}{Mean 3D reconstruction performance across mixed-projection ScanNet++, PandaSet, and ETH3D with 2 to 50 input views. ScanNet++ uses ray-depth metrics. The dashed \method {} curves use AnyCalib-estimated ray maps. Table~\ref {tab:recon_main} gives the 50-view results. Lower is better for pointmap, ray-direction, depth, and pose errors. Higher is better for point and depth inlier rates}{figure.6}{}}
+\@writefile{toc}{\contentsline {paragraph}{\numberline {\mbox  {IV-C}0c}Qualitative Comparison}{10}{paragraph.4.3.0.3}\protected@file@percent }
+\@writefile{lof}{\contentsline {figure}{\numberline {7}{\ignorespaces Qualitative 3D reconstruction under camera heterogeneity. Rows show mixed-projection ScanNet++, ETH3D under controlled FoV variation, and the PandaSet multi-camera rig. Columns show inputs, ground truth, G-ray{}, MapAnything with supplied calibration, and image-only VGGT-$\Omega $. Within each row, all point clouds share ground-truth-defined display bounds and identical rendering viewpoints, FoVs, and settings. PandaSet ground truth is sparse LiDAR, whereas the predictions are dense image-based 3D reconstructions.}}{11}{figure.7}\protected@file@percent }
+\newlabel{fig:recon_qualitative}{{7}{11}{Qualitative 3D reconstruction under camera heterogeneity. Rows show mixed-projection ScanNet++, ETH3D under controlled FoV variation, and the PandaSet multi-camera rig. Columns show inputs, ground truth, \method {}, MapAnything with supplied calibration, and image-only VGGT-$\Omega $. Within each row, all point clouds share ground-truth-defined display bounds and identical rendering viewpoints, FoVs, and settings. PandaSet ground truth is sparse LiDAR, whereas the predictions are dense image-based 3D reconstructions}{figure.7}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {II}{\ignorespaces Selected results under homogeneous pinhole 3D reconstruction protocols~\cite  {wang2025pi3}. G-ray{} and MapAnything receive ground-truth pinhole calibration, while VGGT and VGGT-$\Omega $ are image-only. Indoor 3D reconstruction accuracy (Acc) is in metres. Bold and underlined values indicate the best and second-best results in each column. Appendix~\ref {app:pi3_protocol} provides the complete results.}}{11}{table.2}\protected@file@percent }
+\newlabel{tab:pi3_homogeneous}{{II}{11}{Selected results under homogeneous pinhole 3D reconstruction protocols~\cite {wang2025pi3}. \method {} and MapAnything receive ground-truth pinhole calibration, while VGGT and VGGT-$\Omega $ are image-only. Indoor 3D reconstruction accuracy (Acc) is in metres. Bold and underlined values indicate the best and second-best results in each column. Appendix~\ref {app:pi3_protocol} provides the complete results}{table.2}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {III}{\ignorespaces RE10K NVS at $256{\times }144$ under controlled FoV variation. No extra FoV change uses $z{=}1$; otherwise, one context stays at its native FoV and other views sample $z\sim U[1,z_{\max }]$. All methods use the same 6,202 test scenes. PSNR is in dB; SSIM and LPIPS complete the quality comparison. Bold indicates the best unrounded value per column. Appendix~\ref {app:nvs_aggregation} gives the metric definitions.}}{11}{table.3}\protected@file@percent }
+\newlabel{tab:nvs_re10k}{{III}{11}{RE10K NVS at $256{\times }144$ under controlled FoV variation. No extra FoV change uses $z{=}1$; otherwise, one context stays at its native FoV and other views sample $z\sim U[1,z_{\max }]$. All methods use the same 6,202 test scenes. PSNR is in dB; SSIM and LPIPS complete the quality comparison. Bold indicates the best unrounded value per column. Appendix~\ref {app:nvs_aggregation} gives the metric definitions}{table.3}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {IV-D}}Ablation Studies}{11}{subsection.4.4}\protected@file@percent }
+\newlabel{subsec:ablations}{{\mbox  {IV-D}}{11}{Ablation Studies}{subsection.4.4}{}}
+\newlabel{subsec:ablation_recon}{{\mbox  {IV-D}1}{11}{Coordinate Replacement under a Matched 3D Reconstruction Protocol}{subsubsection.4.4.1}{}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {\mbox  {IV-D}1}Coordinate Replacement under a Matched 3D Reconstruction Protocol}{11}{subsubsection.4.4.1}\protected@file@percent }
+\@writefile{lot}{\contentsline {table}{\numberline {IV}{\ignorespaces Objaverse NVS on 8\,000 objects at $256{\times }256$. Context FoVs are independently sampled. FoV change keeps a context pose; Novel viewpoint uses an unseen pose at its sampled FoV; the last regime adds FoV change at an unseen pose. PSNR is in dB. Bold indicates the best unrounded value. Appendix~\ref {app:nvs_aggregation} defines the target-wise and object-wise aggregation.}}{12}{table.4}\protected@file@percent }
+\newlabel{tab:nvs_splits}{{IV}{12}{Objaverse NVS on 8\,000 objects at $256{\times }256$. Context FoVs are independently sampled. FoV change keeps a context pose; Novel viewpoint uses an unseen pose at its sampled FoV; the last regime adds FoV change at an unseen pose. PSNR is in dB. Bold indicates the best unrounded value. Appendix~\ref {app:nvs_aggregation} defines the target-wise and object-wise aggregation}{table.4}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {8}{\ignorespaces Qualitative NVS under FoV heterogeneity. The upper block shows RE10K under controlled FoV variation at $256{\times }144$ resolution and $z_{\max }{=}2.0$. One context retains its native FoV, while the remaining views sample zoom factors from $U[1,2]$. The lower block shows Objaverse with changing FoV along short viewpoint trajectories. Columns contain two context views, the ground-truth target, and predictions from Pl\"ucker, GTA, GTA + G-ray{}, RayRoPE, and RayRoPE + G-ray{}. Numbers report target-view PSNR (dB $\uparrow $). Both G-ray{} variants better preserve scene structure in these examples.}}{12}{figure.8}\protected@file@percent }
+\newlabel{fig:nvs_qual}{{8}{12}{Qualitative NVS under FoV heterogeneity. The upper block shows RE10K under controlled FoV variation at $256{\times }144$ resolution and $z_{\max }{=}2.0$. One context retains its native FoV, while the remaining views sample zoom factors from $U[1,2]$. The lower block shows Objaverse with changing FoV along short viewpoint trajectories. Columns contain two context views, the ground-truth target, and predictions from Pl\"ucker, GTA, GTA + \method {}, RayRoPE, and RayRoPE + \method {}. Numbers report target-view PSNR (dB $\uparrow $). Both \method {} variants better preserve scene structure in these examples}{figure.8}{}}
+\@writefile{toc}{\contentsline {paragraph}{\numberline {\mbox  {IV-D}1a}Ray-Angle PE vs.\ Image-Plane Grid-Index RoPE}{12}{paragraph.4.4.1.1}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{\numberline {\mbox  {IV-D}1b}Ray-Angle PE vs.\ Absolute CamRay}{12}{paragraph.4.4.1.2}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{\numberline {\mbox  {IV-D}1c}Value and Output Encoding}{12}{paragraph.4.4.1.3}\protected@file@percent }
+\newlabel{subsec:ablation_nvs}{{\mbox  {IV-D}2}{12}{NVS Frequency Scale}{subsubsection.4.4.2}{}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {\mbox  {IV-D}2}NVS Frequency Scale}{12}{table.6}\protected@file@percent }
+\@writefile{lot}{\contentsline {table}{\numberline {V}{\ignorespaces Matched positional-encoding ablation for 3D reconstruction. All variants use ViT-S/14 with embedding dimension 384 and the same training schedule. ScanNet++ uses approximately equal numbers of undistorted pinhole DSLR and iPhone views. ETH3D uses controlled FoV variation. Bold values indicate the best result in each column.}}{13}{table.5}\protected@file@percent }
+\newlabel{tab:ablation_recon}{{V}{13}{Matched positional-encoding ablation for 3D reconstruction. All variants use ViT-S/14 with embedding dimension 384 and the same training schedule. ScanNet++ uses approximately equal numbers of undistorted pinhole DSLR and iPhone views. ETH3D uses controlled FoV variation. Bold values indicate the best result in each column}{table.5}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {VI}{\ignorespaces Frequency-scale ablation for GTA\,+\,G-ray{} on RE10K, with frequency base fixed at $\beta {=}100$. PSNR (dB $\uparrow $) is measured at $256{\times }144$ resolution under the FoV protocols of Table~\ref {tab:nvs_re10k}. Bold values indicate the best result in each column. The selected setting is $\alpha {=}10$.}}{13}{table.6}\protected@file@percent }
+\newlabel{tab:ablation_fs}{{VI}{13}{Frequency-scale ablation for GTA\,+\,\method {} on RE10K, with frequency base fixed at $\beta {=}100$. PSNR (dB $\uparrow $) is measured at $256{\times }144$ resolution under the FoV protocols of Table~\ref {tab:nvs_re10k}. Bold values indicate the best result in each column. The selected setting is $\alpha {=}10$}{table.6}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {IV-E}}Analysis}{13}{subsection.4.5}\protected@file@percent }
+\newlabel{subsec:analysis}{{\mbox  {IV-E}}{13}{Analysis}{subsection.4.5}{}}
+\newlabel{subsec:zoom}{{\mbox  {IV-E}1}{13}{Controlled FoV Variation}{subsubsection.4.5.1}{}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {\mbox  {IV-E}1}Controlled FoV Variation}{13}{subsubsection.4.5.1}\protected@file@percent }
+\@writefile{lof}{\contentsline {figure}{\numberline {9}{\ignorespaces Controlled FoV variation on ScanNet++ using undistorted pinhole DSLR frames. One view retains its native FoV, while the remaining views are center-cropped and resized with zoom factors sampled uniformly up to $z_\text  {high}\in \{1.0,\ldots  ,5.0\}$. The panels report point inlier rate (\%, $\uparrow $) and pose ATE ($\downarrow $). G-ray{} remains comparatively stable as cross-view FoV differences increase.}}{13}{figure.9}\protected@file@percent }
+\newlabel{fig:zoom}{{9}{13}{Controlled FoV variation on ScanNet++ using undistorted pinhole DSLR frames. One view retains its native FoV, while the remaining views are center-cropped and resized with zoom factors sampled uniformly up to $z_\text {high}\in \{1.0,\ldots ,5.0\}$. The panels report point inlier rate (\%, $\uparrow $) and pose ATE ($\downarrow $). \method {} remains comparatively stable as cross-view FoV differences increase}{figure.9}{}}
+\newlabel{subsec:resolution_extrap}{{\mbox  {IV-E}2}{13}{Resolution Extrapolation}{subsubsection.4.5.2}{}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {\mbox  {IV-E}2}Resolution Extrapolation}{13}{subsubsection.4.5.2}\protected@file@percent }
+\newlabel{subsec:calibration_sensitivity}{{\mbox  {IV-E}3}{13}{Sensitivity to Intrinsic Calibration}{subsubsection.4.5.3}{}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {\mbox  {IV-E}3}Sensitivity to Intrinsic Calibration}{13}{subsubsection.4.5.3}\protected@file@percent }
+\citation{tiradogarin2025anycalib}
+\citation{wang2025vggt}
+\@writefile{lof}{\contentsline {figure}{\numberline {10}{\ignorespaces Resolution extrapolation on ETH3D. Columns report point inlier rate (\%, $\uparrow $) and pose ATE ($\downarrow $), with shared axis ranges across rows. The top row uses matched FoVs. The bottom row uses controlled FoV variation with one native-FoV anchor and uniformly sampled zoom factors up to $z_\text  {high}{=}3$. Input long-side resolutions are patch-aligned nominal scales of $518\times \{1.0,1.25,1.5,1.75,2.0\}$. G-ray{} degrades more gradually than MapAnything with supplied calibration and image-only VGGT.}}{14}{figure.10}\protected@file@percent }
+\newlabel{fig:res_extrap}{{10}{14}{Resolution extrapolation on ETH3D. Columns report point inlier rate (\%, $\uparrow $) and pose ATE ($\downarrow $), with shared axis ranges across rows. The top row uses matched FoVs. The bottom row uses controlled FoV variation with one native-FoV anchor and uniformly sampled zoom factors up to $z_\text {high}{=}3$. Input long-side resolutions are patch-aligned nominal scales of $518\times \{1.0,1.25,1.5,1.75,2.0\}$. \method {} degrades more gradually than MapAnything with supplied calibration and image-only VGGT}{figure.10}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {VII}{\ignorespaces Sensitivity to intrinsic-calibration errors, averaged over ETH3D, undistorted mixed-device ScanNet++, and PandaSet at 16 views. Only the supplied intrinsics change, while images and evaluation targets remain fixed. Lower is better except for point inlier rate. Bold values indicate the best result in each column.}}{14}{table.7}\protected@file@percent }
+\newlabel{tab:intrinsic_noise}{{VII}{14}{Sensitivity to intrinsic-calibration errors, averaged over ETH3D, undistorted mixed-device ScanNet++, and PandaSet at 16 views. Only the supplied intrinsics change, while images and evaluation targets remain fixed. Lower is better except for point inlier rate. Bold values indicate the best result in each column}{table.7}{}}
+\newlabel{subsec:estimated_k}{{\mbox  {IV-E}4}{14}{Off-the-Shelf Intrinsic Estimates}{subsubsection.4.5.4}{}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {\mbox  {IV-E}4}Off-the-Shelf Intrinsic Estimates}{14}{subsubsection.4.5.4}\protected@file@percent }
+\@writefile{lot}{\contentsline {table}{\numberline {VIII}{\ignorespaces Estimated image-to-ray geometry and 3D reconstruction accuracy. (a) AnyCalib calibration accuracy, evaluated independently of 3D reconstruction. (b) G-ray{} 3D reconstruction on ScanNet++ using estimated calibration, with ground-truth rays and depth retained as evaluation targets. ScanNet++ in (a) and Undist.\ mixed in (b) use undistorted pinhole DSLR and iPhone views. Mixed proj.\ combines non-pinhole DSLR and pinhole iPhone views. Panel (b) uses the abbreviated metrics of Table~\ref {tab:recon_main}. Bold values indicate the best result for each metric within each protocol, including ground-truth calibration.}}{14}{table.8}\protected@file@percent }
+\newlabel{tab:estimated_k}{{VIII}{14}{Estimated image-to-ray geometry and 3D reconstruction accuracy. (a) AnyCalib calibration accuracy, evaluated independently of 3D reconstruction. (b) \method {} 3D reconstruction on ScanNet++ using estimated calibration, with ground-truth rays and depth retained as evaluation targets. ScanNet++ in (a) and Undist.\ mixed in (b) use undistorted pinhole DSLR and iPhone views. Mixed proj.\ combines non-pinhole DSLR and pinhole iPhone views. Panel (b) uses the abbreviated metrics of Table~\ref {tab:recon_main}. Bold values indicate the best result for each metric within each protocol, including ground-truth calibration}{table.8}{}}
+\newlabel{subsec:runtime}{{\mbox  {IV-E}5}{14}{Runtime and Memory}{subsubsection.4.5.5}{}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {\mbox  {IV-E}5}Runtime and Memory}{14}{subsubsection.4.5.5}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{\numberline {V}Discussion and Limitations}{14}{section.5}\protected@file@percent }
+\newlabel{sec:limitations}{{V}{14}{Discussion and Limitations}{section.5}{}}
+\@writefile{toc}{\contentsline {paragraph}{\numberline {\mbox  {V-}0a}Calibration Dependence}{14}{paragraph.5.0.0.1}\protected@file@percent }
+\citation{wang2026vggtomega}
+\bibstyle{IEEEtran}
+\bibdata{references_verified}
+\@writefile{lof}{\contentsline {figure}{\numberline {11}{\ignorespaces End-to-end inference time and peak GPU memory with 2 to 50 input views. Markers and bands show means and one standard deviation over ten paired trials with alternating execution order on an NVIDIA RTX~4090. Grid-index RoPE and G-ray{} use the same checkpoint, inference procedure, BF16 precision, and calibrated $518{\times }518$ inputs.}}{15}{figure.11}\protected@file@percent }
+\newlabel{fig:runtime_memory}{{11}{15}{End-to-end inference time and peak GPU memory with 2 to 50 input views. Markers and bands show means and one standard deviation over ten paired trials with alternating execution order on an NVIDIA RTX~4090. Grid-index RoPE and \method {} use the same checkpoint, inference procedure, BF16 precision, and calibrated $518{\times }518$ inputs}{figure.11}{}}
+\@writefile{toc}{\contentsline {paragraph}{\numberline {\mbox  {V-}0b}Training Scale and Homogeneous-Input Compatibility}{15}{paragraph.5.0.0.2}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{\numberline {\mbox  {V-}0c}Efficiency Scope}{15}{paragraph.5.0.0.3}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{\numberline {\mbox  {V-}0d}Applicability Boundary}{15}{paragraph.5.0.0.4}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{\numberline {VI}Conclusion}{15}{section.6}\protected@file@percent }
+\newlabel{sec:conclusion}{{VI}{15}{Conclusion}{section.6}{}}
+\@writefile{toc}{\contentsline {section}{Appendix\nobreakspace  A: Method Details}{16}{section*.2}\protected@file@percent }
+\newlabel{app:method_details}{{A}{16}{\appendixname \nobreakspace \thesectiondis \\* Method Details}{section*.2}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {A-A}}Image-to-Ray Maps}{16}{subsection.Appendix.A.1}\protected@file@percent }
+\newlabel{app:image_to_ray_maps}{{\mbox  {A-A}}{16}{Image-to-Ray Maps}{subsection.Appendix.A.1}{}}
+\newlabel{eq:intrinsics}{{16}{16}{Image-to-Ray Maps}{equation.16}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {A-B}}Content-Free Attention Score under Rotary Encoding}{16}{subsection.Appendix.A.2}\protected@file@percent }
+\newlabel{app:pe_only_score}{{\mbox  {A-B}}{16}{Content-Free Attention Score under Rotary Encoding}{subsection.Appendix.A.2}{}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {\mbox  {A-B}1}Relative Phase of Planar Rotations}{16}{subsubsection.Appendix.A.2.1}\protected@file@percent }
+\newlabel{eq:app_qk}{{17}{16}{Relative Phase of Planar Rotations}{equation.17}{}}
+\newlabel{eq:app_compose}{{18}{16}{Relative Phase of Planar Rotations}{equation.18}{}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {\mbox  {A-B}2}Content-Free Probe}{16}{subsubsection.Appendix.A.2.2}\protected@file@percent }
+\newlabel{eq:app_planarro}{{19}{16}{Content-Free Probe}{equation.19}{}}
+\newlabel{eq:app_cos}{{20}{16}{Content-Free Probe}{equation.20}{}}
+\newlabel{eq:app_score}{{21}{16}{Content-Free Probe}{equation.21}{}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {\mbox  {A-B}3}Specialization to Grid-Index RoPE and G-ray{}}{16}{subsubsection.Appendix.A.2.3}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {A-C}}Consistency under Image Resampling}{17}{subsection.Appendix.A.3}\protected@file@percent }
+\newlabel{app:resampling_consistency}{{\mbox  {A-C}}{17}{Consistency under Image Resampling}{subsection.Appendix.A.3}{}}
+\newlabel{eq:ray_resampling}{{22}{17}{Consistency under Image Resampling}{equation.22}{}}
+\newlabel{eq:pinhole_resampling}{{23}{17}{Consistency under Image Resampling}{equation.23}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {A-D}}Positional Encoding Frequency Parameters}{17}{subsection.Appendix.A.4}\protected@file@percent }
+\newlabel{app:freq_params}{{\mbox  {A-D}}{17}{Positional Encoding Frequency Parameters}{subsection.Appendix.A.4}{}}
+\newlabel{eq:rotation_bank}{{24}{17}{Positional Encoding Frequency Parameters}{equation.24}{}}
+\@writefile{toc}{\contentsline {paragraph}{\numberline {\mbox  {A-D}0a}3D Reconstruction}{17}{paragraph.Appendix.A.4.0.1}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{\numberline {\mbox  {A-D}0b}GTA + G-ray{}}{17}{paragraph.Appendix.A.4.0.2}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{\numberline {\mbox  {A-D}0c}RayRoPE + G-ray{}}{17}{paragraph.Appendix.A.4.0.3}\protected@file@percent }
+\newlabel{eq:rayrope_frequency}{{25}{17}{RayRoPE + \method {}}{equation.25}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {A-E}}Multiple Positional Samples per Token}{17}{subsection.Appendix.A.5}\protected@file@percent }
+\newlabel{app:multiple_samples}{{\mbox  {A-E}}{17}{Multiple Positional Samples per Token}{subsection.Appendix.A.5}{}}
+\@writefile{toc}{\contentsline {section}{Appendix\nobreakspace  B: Evaluation Protocols and Metrics}{17}{section*.3}\protected@file@percent }
+\newlabel{app:eval_protocols}{{B}{17}{\appendixname \nobreakspace \thesectiondis \\* Evaluation Protocols and Metrics}{section*.3}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {B-A}}Objaverse Target-View Definitions}{17}{subsection.Appendix.B.1}\protected@file@percent }
+\newlabel{app:objaverse_protocols}{{\mbox  {B-A}}{17}{Objaverse Target-View Definitions}{subsection.Appendix.B.1}{}}
+\citation{wang2025vggt}
+\citation{baruch2021arkitscenes}
+\citation{yao2020blendedmvs}
+\citation{ramakrishnan2021hm3d}
+\citation{roberts2021hypersim}
+\citation{li2023matrixcity}
+\citation{li2018megadepth}
+\citation{fonder2019midair}
+\citation{chang2017matterport3d}
+\citation{wu2023omniobject3d}
+\citation{zhou2025omniworld}
+\citation{avetisyan2024scenescript}
+\citation{yeshwanth2023scannetpp}
+\citation{zamir2018taskonomy}
+\citation{tosi2021smdnets}
+\citation{xia2024wildrgbd}
+\citation{karaev2023dynamicstereo}
+\citation{huang2018deepmvs}
+\citation{wang2020tartanair}
+\citation{cabon2020virtualkitti2}
+\citation{sun2020waymo}
+\citation{wang2025pi3,keetha2025mapanything}
+\citation{jin2024lvsm}
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {B-B}}Inlier and Pose Metric Definitions}{18}{subsection.Appendix.B.2}\protected@file@percent }
+\newlabel{app:metric_definitions}{{\mbox  {B-B}}{18}{Inlier and Pose Metric Definitions}{subsection.Appendix.B.2}{}}
+\newlabel{eq:inlier_ratio}{{26}{18}{Inlier and Pose Metric Definitions}{equation.26}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {B-C}}NVS Metric Aggregation}{18}{subsection.Appendix.B.3}\protected@file@percent }
+\newlabel{app:nvs_aggregation}{{\mbox  {B-C}}{18}{NVS Metric Aggregation}{subsection.Appendix.B.3}{}}
+\newlabel{eq:nvs_psnr_aggregation}{{27}{18}{NVS Metric Aggregation}{equation.27}{}}
+\@writefile{toc}{\contentsline {section}{Appendix\nobreakspace  C: Training Details}{18}{section*.4}\protected@file@percent }
+\newlabel{app:training_details}{{C}{18}{\appendixname \nobreakspace \thesectiondis \\* Training Details}{section*.4}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {C-A}}3D Reconstruction}{18}{subsection.Appendix.C.1}\protected@file@percent }
+\newlabel{app:training_reconstruction}{{\mbox  {C-A}}{18}{3D Reconstruction}{subsection.Appendix.C.1}{}}
+\citation{zhang2018lpips}
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {C-B}}Novel View Synthesis}{19}{subsection.Appendix.C.2}\protected@file@percent }
+\newlabel{app:training_nvs}{{\mbox  {C-B}}{19}{Novel View Synthesis}{subsection.Appendix.C.2}{}}
+\@writefile{toc}{\contentsline {section}{Appendix\nobreakspace  D: Per-Dataset 3D Reconstruction Results}{19}{section*.5}\protected@file@percent }
+\newlabel{app:recon_per_dataset}{{D}{19}{\appendixname \nobreakspace \thesectiondis \\* Per-Dataset 3D Reconstruction Results}{section*.5}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {IX}{\ignorespaces Per-dataset 3D reconstruction results at 50 input views. Mixed-projection ScanNet++ combines non-pinhole DSLR and pinhole iPhone views and uses ray-depth metrics. The w/C group receives external calibration through each model's supported interface; WorldMirror uses pinhole intrinsics, while the other three methods receive calibrated ray maps. The w/o C group receives no external calibration and includes image-only methods and G-ray{} with AnyCalib-estimated ray maps. Bold and underlined values indicate the best and second-best results for each metric within each dataset.}}{19}{table.9}\protected@file@percent }
+\newlabel{tab:recon_per_dataset}{{IX}{19}{Per-dataset 3D reconstruction results at 50 input views. Mixed-projection ScanNet++ combines non-pinhole DSLR and pinhole iPhone views and uses ray-depth metrics. The w/C group receives external calibration through each model's supported interface; WorldMirror uses pinhole intrinsics, while the other three methods receive calibrated ray maps. The w/o C group receives no external calibration and includes image-only methods and \method {} with AnyCalib-estimated ray maps. Bold and underlined values indicate the best and second-best results for each metric within each dataset}{table.9}{}}
+\citation{wang2025pi3}
+\@writefile{toc}{\contentsline {paragraph}{\numberline {\mbox  {D-}0a}Three-Dataset Average}{20}{paragraph.Appendix.D.0.0.1}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{\numberline {\mbox  {D-}0b}ScanNet++ (Mixed Projections, Ray Depth)}{20}{paragraph.Appendix.D.0.0.2}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{\numberline {\mbox  {D-}0c}PandaSet (Rigid Multi-Camera Rig)}{20}{paragraph.Appendix.D.0.0.3}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{\numberline {\mbox  {D-}0d}ETH3D (Controlled FoV Variation)}{20}{paragraph.Appendix.D.0.0.4}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{Appendix\nobreakspace  E: Homogeneous Pinhole 3D Reconstruction Protocols}{20}{section*.6}\protected@file@percent }
+\newlabel{app:pi3_protocol}{{E}{20}{\appendixname \nobreakspace \thesectiondis \\* Homogeneous Pinhole 3D Reconstruction Protocols}{section*.6}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {X}{\ignorespaces Relative-pose accuracy on TUM and Sintel under homogeneous pinhole 3D reconstruction protocols. ATE and translational RPE use each dataset's distance units, while rotational RPE is in degrees. Lower is better for all metrics. Bold and underlined values indicate the best and second-best results in each column.}}{20}{table.10}\protected@file@percent }
+\newlabel{tab:pi3_relpose}{{X}{20}{Relative-pose accuracy on TUM and Sintel under homogeneous pinhole 3D reconstruction protocols. ATE and translational RPE use each dataset's distance units, while rotational RPE is in degrees. Lower is better for all metrics. Bold and underlined values indicate the best and second-best results in each column}{table.10}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {XI}{\ignorespaces Video-depth accuracy on Sintel and KITTI under homogeneous pinhole 3D reconstruction protocols. Lower is better for AbsRel, SqRel, and RMSE, while higher is better for $\delta {<}1.25$. Bold and underlined values indicate the best and second-best results in each column.}}{20}{table.11}\protected@file@percent }
+\newlabel{tab:pi3_videodepth}{{XI}{20}{Video-depth accuracy on Sintel and KITTI under homogeneous pinhole 3D reconstruction protocols. Lower is better for AbsRel, SqRel, and RMSE, while higher is better for $\delta {<}1.25$. Bold and underlined values indicate the best and second-best results in each column}{table.11}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {XII}{\ignorespaces Indoor multi-view 3D reconstruction under homogeneous pinhole 3D reconstruction protocols. Accuracy (Acc) and completeness (Comp) are measured in metres, with lower values better. Higher normal consistency (NC) is better. Bold and underlined values indicate the best and second-best results for each metric and dataset.}}{21}{table.12}\protected@file@percent }
+\newlabel{tab:pi3_mv_indoor}{{XII}{21}{Indoor multi-view 3D reconstruction under homogeneous pinhole 3D reconstruction protocols. Accuracy (Acc) and completeness (Comp) are measured in metres, with lower values better. Higher normal consistency (NC) is better. Bold and underlined values indicate the best and second-best results for each metric and dataset}{table.12}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {XIII}{\ignorespaces 3D reconstruction on DTU and undistorted ETH3D under homogeneous pinhole 3D reconstruction protocols. Accuracy (Acc) and completeness (Comp) are measured in millimetres on DTU and metres on ETH3D, with lower values better. Higher normal consistency (NC) is better. Bold and underlined values indicate the best and second-best results in each column. This ETH3D split differs from the controlled FoV variation setting in Table~\ref {tab:recon_main}.}}{21}{table.13}\protected@file@percent }
+\newlabel{tab:pi3_mv_dtu_eth3d}{{XIII}{21}{3D reconstruction on DTU and undistorted ETH3D under homogeneous pinhole 3D reconstruction protocols. Accuracy (Acc) and completeness (Comp) are measured in millimetres on DTU and metres on ETH3D, with lower values better. Higher normal consistency (NC) is better. Bold and underlined values indicate the best and second-best results in each column. This ETH3D split differs from the controlled FoV variation setting in Table~\ref {tab:recon_main}}{table.13}{}}
+\@writefile{toc}{\contentsline {section}{Appendix\nobreakspace  F: Additional NVS Evaluation}{21}{section*.7}\protected@file@percent }
+\newlabel{app:additional_nvs}{{F}{21}{\appendixname \nobreakspace \thesectiondis \\* Additional NVS Evaluation}{section*.7}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {F-A}}Additional Objaverse Results}{21}{subsection.Appendix.F.1}\protected@file@percent }
+\newlabel{app:objaverse_results}{{\mbox  {F-A}}{21}{Additional Objaverse Results}{subsection.Appendix.F.1}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {XIV}{\ignorespaces Additional Objaverse NVS protocols with the same objects, context views, and checkpoints as Table~\ref {tab:nvs_splits}. The mixed protocol contains four FoV/dolly and six native novel-viewpoint targets per object. PSNR pools target MSE within each object before the logarithm; it is not a weighted mean of the other PSNR columns. Bold indicates the best unrounded value.}}{21}{table.14}\protected@file@percent }
+\newlabel{tab:nvs_objaverse_additional}{{XIV}{21}{Additional Objaverse NVS protocols with the same objects, context views, and checkpoints as Table~\ref {tab:nvs_splits}. The mixed protocol contains four FoV/dolly and six native novel-viewpoint targets per object. PSNR pools target MSE within each object before the logarithm; it is not a weighted mean of the other PSNR columns. Bold indicates the best unrounded value}{table.14}{}}
+\citation{zhou2018realestate10k}
+\citation{deitke2023objaverse}
+\citation{jin2024lvsm}
+\citation{miyato2023gta}
+\citation{wu2026rayrope}
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {F-B}}Additional NVS Visualizations}{22}{subsection.Appendix.F.2}\protected@file@percent }
+\newlabel{app:nvs_visualizations}{{\mbox  {F-B}}{22}{Additional NVS Visualizations}{subsection.Appendix.F.2}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {12}{\ignorespaces Additional RE10K NVS examples under controlled FoV variation with $z_{\max }{=}2.0$. Rows show different scenes. From left to right, columns contain two context views, the ground-truth target, and predictions from Pl\"ucker, GTA, GTA + G-ray{}, RayRoPE, and RayRoPE + G-ray{}. Numbers on predictions report target-image PSNR (dB $\uparrow $). The paired host-encoding columns allow comparison of structural alignment, blur, and ghosting.}}{22}{figure.12}\protected@file@percent }
+\newlabel{fig:supp_nvs_re10k}{{12}{22}{Additional RE10K NVS examples under controlled FoV variation with $z_{\max }{=}2.0$. Rows show different scenes. From left to right, columns contain two context views, the ground-truth target, and predictions from Pl\"ucker, GTA, GTA + \method {}, RayRoPE, and RayRoPE + \method {}. Numbers on predictions report target-image PSNR (dB $\uparrow $). The paired host-encoding columns allow comparison of structural alignment, blur, and ghosting}{figure.12}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {13}{\ignorespaces Additional Objaverse NVS examples under FoV heterogeneity. Rows show different objects. From left to right, columns contain two context views, the ground-truth target, and predictions from Pl\"ucker, GTA, GTA + G-ray{}, RayRoPE, and RayRoPE + G-ray{}. Numbers on predictions report target-image PSNR (dB $\uparrow $). These examples illustrate changes in object shape and appearance; the gains from ray-angle coordinates vary across targets.}}{23}{figure.13}\protected@file@percent }
+\newlabel{fig:supp_nvs_objaverse}{{13}{23}{Additional Objaverse NVS examples under FoV heterogeneity. Rows show different objects. From left to right, columns contain two context views, the ground-truth target, and predictions from Pl\"ucker, GTA, GTA + \method {}, RayRoPE, and RayRoPE + \method {}. Numbers on predictions report target-image PSNR (dB $\uparrow $). These examples illustrate changes in object shape and appearance; the gains from ray-angle coordinates vary across targets}{figure.13}{}}
+\citation{tiradogarin2025anycalib}
+\citation{tiradogarin2025anycalib}
+\citation{wang2025vggt}
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {F-C}}Complete NVS Frequency-Scale Results}{24}{subsection.Appendix.F.3}\protected@file@percent }
+\newlabel{app:nvs_frequency}{{\mbox  {F-C}}{24}{Complete NVS Frequency-Scale Results}{subsection.Appendix.F.3}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {XV}{\ignorespaces Complete frequency-scale sweep for GTA + G-ray{} on RE10K at $256{\times }144$, with $\beta {=}100$. Each setting uses 6,202 scenes and one trained seed. Bold marks the best unrounded value. All metrics use the evaluation protocols in Table~\ref {tab:nvs_re10k}.}}{24}{table.15}\protected@file@percent }
+\newlabel{tab:nvs_frequency_full}{{XV}{24}{Complete frequency-scale sweep for GTA + \method {} on RE10K at $256{\times }144$, with $\beta {=}100$. Each setting uses 6,202 scenes and one trained seed. Bold marks the best unrounded value. All metrics use the evaluation protocols in Table~\ref {tab:nvs_re10k}}{table.15}{}}
+\@writefile{toc}{\contentsline {section}{Appendix\nobreakspace  G: Calibration and Evaluation Scope}{24}{section*.8}\protected@file@percent }
+\newlabel{app:evaluation_scope}{{G}{24}{\appendixname \nobreakspace \thesectiondis \\* Calibration and Evaluation Scope}{section*.8}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {G-A}}Off-the-Shelf Intrinsic Estimates}{24}{subsection.Appendix.G.1}\protected@file@percent }
+\newlabel{app:estimated_calibration}{{\mbox  {G-A}}{24}{Off-the-Shelf Intrinsic Estimates}{subsection.Appendix.G.1}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {G-B}}Resolution and Projection-Model Scope}{24}{subsection.Appendix.G.2}\protected@file@percent }
+\newlabel{app:resolution_scope}{{\mbox  {G-B}}{24}{Resolution and Projection-Model Scope}{subsection.Appendix.G.2}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {G-C}}Controlled FoV Variation Scope}{24}{subsection.Appendix.G.3}\protected@file@percent }
+\newlabel{app:fov_scope}{{\mbox  {G-C}}{24}{Controlled FoV Variation Scope}{subsection.Appendix.G.3}{}}
+\gdef \@abspage@last{24}

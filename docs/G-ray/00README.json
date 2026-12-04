@@ -1,0 +1,21 @@
+{
+   "sources" : [
+      {
+         "usage" : "toplevel",
+         "filename" : "combined.tex"
+      },
+      {
+         "usage" : "ignore",
+         "filename" : "IEEEtran.bst"
+      },
+      {
+         "usage" : "ignore",
+         "filename" : "references_verified.bib"
+      }
+   ],
+   "spec_version" : 1,
+   "texlive_version" : "2025",
+   "process" : {
+      "compiler" : "pdflatex"
+   }
+}
