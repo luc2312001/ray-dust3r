@@ -111,7 +111,10 @@ def export_record(directory, record, config):
     directory.mkdir(parents=True, exist_ok=True)
     skipped = []
     if config["arrays"]:
-        np.savez_compressed(directory / "data.npz", **record)
+        temporary = directory / "data.tmp.npz"
+        save_arrays = np.savez_compressed if config.get("compress_arrays", True) else np.savez
+        save_arrays(temporary, **record)
+        temporary.replace(directory / "data.npz")
     if config["geometry"]:
         written = False
         for filename, keys in (

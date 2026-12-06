@@ -1,0 +1,27 @@
+{
+  "output_dir": "../runs/gazebo-worlds-models",
+  "device": "cuda",
+  "tasks": ["reconstruction"],
+  "model": {
+    "type": "dust3r",
+    "checkpoint": "../../checkpoints/DUSt3R_ViTLarge_BaseDecoder_224_linear.pth"
+  },
+  "dataset": {
+    "type": "processed_co3d",
+    "root": "D:/Gazebo Dataset/gazebo_worlds",
+    "split": "test",
+    "one-sequence-each": true,
+    "workers": 2,
+    "limit": 1,
+    "views": 3,
+    "resolution": [224, 224],
+    "reconstruction": {
+      "style": "co3d",
+      "ground_truth": "gazebo_models",
+      "registration": "depth_icp",
+      "model_to_world": {}
+    }
+  },
+  "metrics": {"cloud_alignment": "cameras", "cloud_unit": "m"},
+  "inference": {"iterations": 30}
+}

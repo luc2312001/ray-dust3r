@@ -53,7 +53,7 @@ def loss_of_one_batch(batch, model, criterion, device, symmetrize_batch=False, u
 
 
 @torch.no_grad()
-def inference(pairs, model, device, batch_size=8, verbose=True):
+def inference(pairs, model, device, batch_size=8, verbose=True, *, use_amp=False):
     if verbose:
         print(f'>> Inference with model on {len(pairs)} image pairs')
     result = []
@@ -64,7 +64,7 @@ def inference(pairs, model, device, batch_size=8, verbose=True):
         batch_size = 1
 
     for i in tqdm.trange(0, len(pairs), batch_size, disable=not verbose):
-        res = loss_of_one_batch(collate_with_cat(pairs[i:i + batch_size]), model, None, device)
+        res = loss_of_one_batch(collate_with_cat(pairs[i:i + batch_size]), model, None, device, use_amp=use_amp)
         result.append(to_cpu(res))
 
     result = collate_with_cat(result, lists=multiple_shapes)

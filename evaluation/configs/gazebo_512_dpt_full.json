@@ -1,0 +1,39 @@
+{
+  "output_dir": "../runs/gazebo_512_dpt_full",
+  "device": "cuda",
+  "tasks": [
+    "multiview_depth",
+    "relative_pose",
+    "reconstruction",
+    "runtime"
+  ],
+  "model": {
+    "type": "dust3r",
+    "checkpoint": "../../checkpoints/DUSt3R_ViTLarge_BaseDecoder_512_dpt.pth"
+  },
+  "dataset": {
+    "type": "processed_co3d",
+    "root": "D:/Gazebo Dataset/gazebo_worlds",
+    "split": "test",
+    "one-sequence-each": true,
+    "workers": 2,
+    "exclude_scenes": ["building_component/office__service_floor_0001_seq012"],
+    "seed": 0,
+    "views": 3,
+    "resolution": [
+      512,
+      384
+    ],
+    "reconstruction": {
+      "style": "co3d",
+      "ground_truth": "depth"
+    }
+  },
+  "inference": {
+    "batch_size": 1,
+    "iterations": 30
+  },
+  "metrics": {
+    "cloud_alignment": "cameras"
+  }
+}

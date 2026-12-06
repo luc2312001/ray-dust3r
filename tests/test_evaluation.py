@@ -17,6 +17,103 @@ def camera_poses():
     return cameras
 
 
+def test_rigid_registration_of_partial_asset():
+    from evaluation.registration import estimate_model_to_world
+
+    rng = np.random.default_rng(42)
+    asset = rng.normal(size=(1000, 3)) * [0.23, 0.11, 0.04]
+    rotation = np.array([[0., -1., 0.], [1., 0., 0.], [0., 0., 1.]])
+    translation = [2., -3., 0.8]
+    observed = asset[::2] @ rotation.T + translation
+    transform, residual = estimate_model_to_world(asset, observed)
+    np.testing.assert_allclose(transform[:3, :3], rotation, atol=1e-6)
+    np.testing.assert_allclose(transform[:3, 3], translation, atol=1e-6)
+    np.testing.assert_allclose(residual, 0., atol=1e-6)
+
+
+def test_continue_rebuilds_corrupt_saved_arrays(tmp_path, monkeypatch, caplog):
+    import zlib
+
+    np.savez(tmp_path / "scene.npz", runtime_seconds=[1., 3.])
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps({
+        "tasks": ["runtime"], "output_dir": "out",
+        "dataset": {"type": "npz", "files": ["scene.npz"]},
+        "exports": {"pictures": False, "geometry": False},
+    }), encoding="utf-8")
+    config = load_config(path)
+    assert evaluate(config)
+    directory = tmp_path / "out" / "0000-scene"
+    (directory / "evaluation.completed.json").unlink()
+    load = np.load
+
+    def corrupt_cache(file, *args, **kwargs):
+        if file == directory / "data.npz":
+            raise zlib.error("invalid distance too far back")
+        return load(file, *args, **kwargs)
+
+    monkeypatch.setattr(np, "load", corrupt_cache)
+    assert evaluate(config, resume=True)
+    assert "cannot read saved arrays; rerunning" in caplog.text
+    assert (directory / "evaluation.completed.json").is_file()
+    with load(directory / "data.npz", allow_pickle=False) as archive:
+        np.testing.assert_array_equal(archive["runtime_seconds"], [1., 3.])
+
+
+def test_continue_reuses_completed_records_without_array_exports(tmp_path, monkeypatch):
+    from evaluation import evaluator
+
+    np.savez(tmp_path / "scene.npz", runtime_seconds=[1., 3.])
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps({
+        "tasks": ["runtime"], "output_dir": "out",
+        "dataset": {"type": "npz", "files": ["scene.npz"]},
+        "exports": {"arrays": False, "pictures": False, "geometry": False},
+    }), encoding="utf-8")
+    config = load_config(path)
+    assert evaluate(config)
+    with pytest.raises(ValueError, match="--continue"):
+        evaluate(config)
+
+    def unexpected_score(*args):
+        pytest.fail("a completed record was scored again")
+
+    monkeypatch.setattr(evaluator, "score_record", unexpected_score)
+    assert evaluate(config, resume=True)
+    summary = json.loads((tmp_path / "out" / "summary.json").read_text(encoding="utf-8"))
+    assert summary["metrics"][0]["runtime_seconds"] == 2.
+    with pytest.raises(ValueError, match="config differs"):
+        evaluate({**config, "device": "cuda"}, resume=True)
+
+
+def test_cached_encoder_matches_stock_pair_inference(monkeypatch):
+    import torch
+    from dust3r.image_pairs import make_pairs
+    from dust3r.model import AsymmetricCroCo3DStereo
+    from evaluation.inference import infer_pairs_with_cached_encoder, inference, model_views
+
+    model = AsymmetricCroCo3DStereo(
+        img_size=(16, 16), patch_size=8, enc_depth=1, dec_depth=1,
+        enc_embed_dim=48, dec_embed_dim=48, enc_num_heads=2, dec_num_heads=2,
+        pos_embed="RoPE100", landscape_only=False,
+    ).eval()
+    images = np.random.default_rng(0).integers(0, 256, (3, 16, 16, 3), dtype=np.uint8)
+    pairs = make_pairs(model_views({"rgb": images}, model), symmetrize=True)
+    expected = inference(pairs, model, "cpu", 2, verbose=False)
+    original = model._encode_image
+    calls = []
+
+    def track(image, shape):
+        calls.append(image.shape[0])
+        return original(image, shape)
+
+    monkeypatch.setattr(model, "_encode_image", track)
+    actual = infer_pairs_with_cached_encoder(pairs, model, "cpu", 2)
+    assert calls == [1, 1, 1]
+    torch.testing.assert_close(actual["pred1"], expected["pred1"], atol=2e-6, rtol=1e-5)
+    torch.testing.assert_close(actual["pred2"], expected["pred2"], atol=2e-6, rtol=1e-5)
+
+
 def test_depth_masks_thresholds_and_invalid_predictions():
     target = np.array([[1., 1., 1., 0.]])
     predicted = np.array([[1., 1.03, 1.25, np.nan]])
@@ -169,3 +266,22 @@ def test_processed_co3d_uses_scene_cloud_and_resizes_calibration(tmp_path):
     np.testing.assert_array_equal(record["depth_gt"], np.full((2, 2, 4), 3.))
     np.testing.assert_array_equal(record["intrinsics_gt"][0], np.diag([20., 15., 1.]))
     np.testing.assert_array_equal(record["points_gt"], [[0., 0., 3.]])
+
+    model_dir = tmp_path / ".models" / "shape"
+    model_dir.mkdir(parents=True)
+    save_ply(model_dir / "pointcloud.ply", np.array([[1., 0., 0.]]))
+    (model_dir.parent / "metadata.json").write_text(json.dumps({
+        "units": "meters",
+        "coordinate_frame": "model_local",
+        "sequence_to_object": {"category/scene": "shape"},
+        "objects": {"shape": {"pointcloud": ".models/shape/pointcloud.ply"}},
+    }), encoding="utf-8")
+    config.pop("ground_truth_clouds")
+    config["reconstruction"] = {"style": "co3d", "ground_truth": "gazebo_models"}
+    _, missing_transform = next(records(config, 2))
+    assert isinstance(missing_transform, ValueError)
+    assert "model_to_world" in str(missing_transform)
+    transform = [[0, -1, 0, 2], [1, 0, 0, 3], [0, 0, 1, 4], [0, 0, 0, 1]]
+    config["reconstruction"]["model_to_world"] = {"category/scene": transform}
+    _, record = next(records(config, 2))
+    np.testing.assert_array_equal(record["points_gt"], [[2., 4., 4.]])

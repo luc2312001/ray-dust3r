@@ -1,11 +1,15 @@
 """Evaluate a resolved config and export reproducible per-record and aggregate results."""
+import json
 import logging
 import platform
 import time
+import zlib
 from collections import defaultdict
 from pathlib import Path
+from zipfile import BadZipFile
 
 import numpy as np
+from tqdm import tqdm
 
 from . import metrics
 from .data import records
@@ -114,9 +118,13 @@ def score_record(name, record, config):
                 record["depth_scored"] = scored
             elif task == "reconstruction":
                 prediction, target = prepare_clouds(record, options)
-                add(task, metrics.reconstruction_metrics(
+                reconstruction = metrics.reconstruction_metrics(
                     prediction, target, distance_cutoff=options["distance_cutoff"],
-                    accuracy_mask=record.get("accuracy_mask"), completeness_mask=record.get("completeness_mask")))
+                    accuracy_mask=record.get("accuracy_mask"), completeness_mask=record.get("completeness_mask"))
+                if "model_registration_residual_m" in record:
+                    median, p90 = record["model_registration_residual_m"]
+                    reconstruction.update(registration_median_m=median, registration_p90_m=p90)
+                add(task, reconstruction)
             elif task == "relative_pose":
                 rotation, translation = metrics.relative_pose_errors(
                     record["poses_pred"], record["poses_gt"], record.get("pose_pairs"),
@@ -169,7 +177,7 @@ def aggregate(rows, distributions, config):
     return result
 
 
-def evaluate(config, *, validate_only=False):
+def evaluate(config, *, validate_only=False, resume=False):
     live = config["model"]["type"] != "precomputed"
     tasks = config["tasks"]
     minimum = 1 if "monocular_depth" in tasks else 2
@@ -185,17 +193,39 @@ def evaluate(config, *, validate_only=False):
         run_warnings.append(message)
         LOGGER.warning(message)
 
+    if resume and validate_only:
+        raise ValueError("cannot resume a validation-only run")
+    previous_run = False
     if not validate_only:
         directory.mkdir(parents=True, exist_ok=True)
         config_file = directory / "config.resolved.json"
         if config_file.exists():
-            raise ValueError(f"output_dir already contains an evaluation: {directory}; choose a new output_dir")
-        write_json(config_file, config)
+            if not resume:
+                raise ValueError(f"output_dir already contains an evaluation: {directory}; use --continue "
+                                 "or choose a new output_dir")
+            saved = json.loads(config_file.read_text(encoding="utf-8"))
+            # Worker count only changes prefetching, not the evaluated records.
+            def comparable(settings):
+                return {**settings, "dataset": {key: value for key, value in settings["dataset"].items()
+                                                if key != "workers"},
+                        "exports": {key: value for key, value in settings["exports"].items()
+                                    if key != "compress_arrays"},
+                        "inference": {"amp": False, "cache_encoder": False, **settings["inference"]}}
+            if comparable(saved) != comparable(config):
+                raise ValueError("cannot continue: the resolved config differs from the existing run")
+            previous_run = True
+            if (directory / "summary.json").is_file():
+                metadata.update(json.loads((directory / "summary.json").read_text(encoding="utf-8"))
+                                .get("metadata", {}))
+        else:
+            write_json(config_file, config)
 
     if config["model"]["allow_gt_pose"]:
         warning("Ground-truth pose conditioning was enabled: do not compare this as uncalibrated DUSt3R.")
     if "reconstruction" in tasks:
         warning("Reconstruction uses generic NN metrics; official DTU sampling/observation rules are not automatic.")
+    for scene in config["dataset"].get("exclude_scenes", []):
+        warning(f"Scene excluded by dataset.exclude_scenes: {scene}")
     for pair in config["dataset"].get("cloud_pairs", []):
         if pair["prediction"] == pair["ground_truth"]:
             warning("Prediction and ground truth are the same cloud file; scores are only a self-check.")
@@ -203,18 +233,59 @@ def evaluate(config, *, validate_only=False):
         warning("Reconstruction fixes GT cameras in the optimizer after network inference.")
 
     backend = model = refiner = None
-    seen = 0
-    for name, record in records(config["dataset"], minimum):
+    seen = reused = inferred = 0
+    def skip_completed(name):
+        return previous_run and (directory / name / "evaluation.completed.json").is_file()
+
+    progress = tqdm(records(config["dataset"], minimum, skip_input=skip_completed),
+                    desc="Validating" if validate_only else "Evaluating",
+                    unit="record", dynamic_ncols=True)
+    progress.set_postfix_str("loading input")
+    for name, record in progress:
         seen += 1
+        progress.set_postfix_str(f"checking {name}")
         try:
+            record_dir = directory / name
+            checkpoint = record_dir / "evaluation.completed.json"
+            if previous_run and checkpoint.is_file():
+                progress.set_postfix_str(f"reusing record {seen}")
+                completed = json.loads(checkpoint.read_text(encoding="utf-8"))
+                rows.extend(completed["rows"])
+                run_warnings.extend(completed["warnings"])
+                metadata.update(completed["metadata"])
+                for task, values in completed["samples"].items():
+                    distributions[task].append(tuple(np.array([np.inf if item is None else item for item in sample])
+                                                     for sample in values))
+                reused += 1
+                continue
             if isinstance(record, Exception):
                 raise record
             check_record(record, config)
+            if "model_registration_residual_m" in record:
+                median, p90 = record["model_registration_residual_m"]
+                warning(f"{name}: asset placement estimated from GT depth by rigid ICP "
+                        f"(median {median:.4g} m, p90 {p90:.4g} m); not a known simulator pose")
             if validate_only:
                 LOGGER.info("%s: required fields available", name)
                 continue
-            if live:
+            reused_arrays = False
+            if previous_run and (record_dir / "data.npz").is_file():
+                try:
+                    with np.load(record_dir / "data.npz", allow_pickle=False) as archive:
+                        cached = dict(archive)
+                    if "frame_ids" in record and not np.array_equal(record["frame_ids"], cached.get("frame_ids")):
+                        raise ValueError("saved frame selection differs")
+                    cached_rows, cached_failures, cached_samples = score_record(name, cached, config)
+                    if not cached_failures and {row["task"] for row in cached_rows} == set(tasks):
+                        progress.set_postfix_str(f"recovering saved predictions ({seen})")
+                        record = cached
+                        reused_arrays = True
+                        reused += 1
+                except (OSError, ValueError, EOFError, BadZipFile, zlib.error) as exc:
+                    LOGGER.warning("%s: cannot read saved arrays; rerunning: %s", name, exc)
+            if live and not reused_arrays:
                 if backend is None:
+                    progress.set_postfix_str("loading model")
                     import cv2
                     from . import inference as backend
                     torch = backend.torch
@@ -228,7 +299,8 @@ def evaluate(config, *, validate_only=False):
                     model = backend.load_model(config["model"], device)
                     if "refinement" in config["model"]:
                         refiner = backend.load_refiner(config["model"]["refinement"], device)
-                    metadata.update(torch=str(torch.__version__), precision="float32",
+                    metadata.update(torch=str(torch.__version__),
+                                    precision="CUDA AMP" if config["inference"].get("amp") else "float32",
                                     evaluated_model=type(model).__name__, encoding=model.pos_embed)
                     if device.type == "cuda":
                         metadata["accelerator"] = torch.cuda.get_device_name(device)
@@ -243,7 +315,8 @@ def evaluate(config, *, validate_only=False):
 
                 def predict():
                     if "monocular_depth" in tasks:
-                        return backend.predict_depth(model, views, device, settings["batch_size"])
+                        return backend.predict_depth(model, views, device, settings["batch_size"],
+                                                     use_amp=settings.get("amp", False))
                     if "localization" in tasks:
                         return backend.localize(model, views, record, device, settings, config["dataset"]["seed"])
                     fixed = None
@@ -260,6 +333,7 @@ def evaluate(config, *, validate_only=False):
                     elif device.type == "mps":
                         torch.mps.synchronize()
 
+                progress.set_postfix_str(f"{device} inference; reused={reused}, inferred={inferred}")
                 if "runtime" in tasks:
                     for _ in range(settings["warmup"]):
                         predict()
@@ -276,8 +350,12 @@ def evaluate(config, *, validate_only=False):
                 if "localization" in tasks:
                     record["reference_poses_gt"] = record["poses_gt"][1:]
                 record.update(prediction)
+                inferred += 1
 
-            scored, failures, samples = score_record(name, record, config)
+            progress.set_postfix_str(f"scoring record {seen}")
+            scored, failures, samples = ((cached_rows, cached_failures, cached_samples) if reused_arrays
+                                        else score_record(name, record, config))
+            warning_start = len(run_warnings)
             rows.extend(scored)
             errors.extend(failures)
             for failure in failures:
@@ -289,12 +367,22 @@ def evaluate(config, *, validate_only=False):
                     warning(f"{name}: {row['failed_queries']} localization query failures retained in the median")
             for task, values in samples.items():
                 distributions[task].append(values)
-            for issue in export_record(directory / name, record, config["exports"]):
+            progress.set_postfix_str(f"exporting record {seen}")
+            for issue in export_record(record_dir, record, config["exports"]):
                 warning(f"{name}: {issue}")
+            if not failures:
+                temporary = checkpoint.with_suffix(".tmp")
+                write_json(temporary, {"rows": scored, "warnings": run_warnings[warning_start:],
+                                       "samples": {task: [sample.tolist() for sample in values]
+                                                   for task, values in samples.items()},
+                                       "metadata": metadata})
+                temporary.replace(checkpoint)
         except (ValueError, OSError, RuntimeError, KeyError, ImportError, IndexError, AssertionError) as exc:
             description = f"{type(exc).__name__}: {exc}"
             LOGGER.error("%s: %s", name, description)
             errors.append({"record": name, "error": description})
+        finally:
+            progress.set_postfix_str(f"reused={reused}, inferred={inferred}, errors={len(errors)}", refresh=False)
 
     if not seen:
         raise ValueError("no evaluation records found")
@@ -302,6 +390,7 @@ def evaluate(config, *, validate_only=False):
         LOGGER.info("Validated %d records; %d errors", seen, len(errors))
         return not errors
     summaries = aggregate(rows, distributions, config)
+    LOGGER.info("Reused %d records; ran inference for %d records", reused, inferred)
     summary_path = directory / "summary.json"
     write_json(summary_path, {"metadata": metadata, "records": seen, "metrics": summaries,
                               "warnings": run_warnings, "errors": errors})

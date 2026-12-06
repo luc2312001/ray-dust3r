@@ -1,6 +1,6 @@
 {
   "output_dir": "../runs/localization",
-  "device": "cpu",
+  "device": "cuda",
   "tasks": [
     "localization",
     "runtime"

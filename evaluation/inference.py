@@ -11,6 +11,7 @@ from dust3r.inference import inference
 from dust3r.model import AsymmetricCroCo3DStereo
 from dust3r.ray_model import AsymmetricCroCo3DRayStereo
 from dust3r.refinement import MultiViewPointRefinement, refine_scene
+from dust3r.utils.device import collate_with_cat, to_cpu
 from dust3r.utils.geometry import depthmap_to_absolute_camera_coordinates, find_reciprocal_matches
 
 from .metrics import fuse_depths, poses
@@ -77,11 +78,41 @@ def model_views(record, model, *, allow_gt_pose=False):
     return result
 
 
-def predict_depth(model, views, device, batch_size):
-    output = inference([(view, view) for view in views], model, device, batch_size, verbose=False)
+def predict_depth(model, views, device, batch_size, *, use_amp=False):
+    output = inference([(view, view) for view in views], model, device, batch_size, verbose=False, use_amp=use_amp)
     prediction = output["pred1"]
     return {"depth_pred": prediction["pts3d"][..., 2].numpy(),
             "pointmaps_pred": prediction["pts3d"].numpy(), "confidence": prediction["conf"].numpy()}
+
+
+@torch.no_grad()
+def infer_pairs_with_cached_encoder(pairs, model, device, batch_size, *, use_amp=False):
+    """Encode each stock DUSt3R view once; keep pair direction and decoder unchanged."""
+    encoded = {}
+    predictions = []
+    with torch.amp.autocast("cuda", enabled=use_amp):
+        for start in range(0, len(pairs), batch_size):
+            batch = pairs[start:start + batch_size]
+            for pair in batch:
+                for view in pair:
+                    index = view["idx"]
+                    if index not in encoded:
+                        shape = torch.as_tensor(view["true_shape"])
+                        feat, pos, _ = model._encode_image(view["img"].to(device), shape)
+                        encoded[index] = (feat, pos, shape)
+            first, second = zip(*batch)
+            sides = [tuple(torch.cat(items) for items in zip(*(encoded[view["idx"]] for view in side)))
+                     for side in (first, second)]
+            (f1, p1, shape1), (f2, p2, shape2) = sides
+            dec1, dec2 = model._decoder(f1, p1, f2, p2)
+            with torch.amp.autocast("cuda", enabled=False):
+                pred1 = model._downstream_head(1, [token.float() for token in dec1], shape1)
+                pred2 = model._downstream_head(2, [token.float() for token in dec2], shape2)
+            pred2["pts3d_in_other_view"] = pred2.pop("pts3d")
+            predictions.append({"pred1": pred1, "pred2": pred2})
+    first, second = zip(*pairs)
+    return {"view1": collate_with_cat(first), "view2": collate_with_cat(second),
+            **to_cpu(collate_with_cat(predictions))}
 
 
 def predict_scene(model, views, device, config, refiner=None, *, fuse_only=False, fixed_cameras=None):
@@ -93,7 +124,12 @@ def predict_scene(model, views, device, config, refiner=None, *, fuse_only=False
     pairs = make_pairs(views, scene_graph=graph, symmetrize=True)
     if not pairs:
         raise ValueError("inference.scene_graph did not produce any pairs")
-    output = inference(pairs, model, device, config["batch_size"], verbose=False)
+    if config.get("cache_encoder"):
+        output = infer_pairs_with_cached_encoder(pairs, model, device, config["batch_size"],
+                                                 use_amp=config.get("amp", False))
+    else:
+        output = inference(pairs, model, device, config["batch_size"], verbose=False,
+                           **({"use_amp": True} if config.get("amp") else {}))
     fused = None
     if config["depth_method"] == "confidence_fusion":
         prediction = output["pred1"]
@@ -202,7 +238,8 @@ def localize(model, views, record, device, config, seed):
     xy = np.stack(np.meshgrid(np.arange(w), np.arange(h)), axis=-1)
     points_2d, points_3d = [], []
     for index in range(1, len(views)):
-        result = inference([(views[0], views[index])], model, device, 1, verbose=False)
+        result = inference([(views[0], views[index])], model, device, 1, verbose=False,
+                           **({"use_amp": True} if config.get("amp") else {}))
         pred = result["pred1"]["pts3d"][0].numpy()
         ref = result["pred2"]["pts3d_in_other_view"][0].numpy()
         p = (result["pred1"]["conf"][0].numpy() >= config["confidence"]) & np.isfinite(pred).all(axis=-1)

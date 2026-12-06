@@ -1,14 +1,53 @@
 """Readers for paired NPZ records and deterministic preprocessed CO3D-style splits."""
 import json
 import re
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
+from itertools import groupby, islice
 from pathlib import Path
 
 import numpy as np
 
 from .clouds import load_cloud
+from .metrics import poses
 
 
-def records(dataset, min_views):
+def gazebo_cloud(root, catalog, key, transforms, *, depth_registration=None):
+    object_id = catalog["sequence_to_object"].get(key)
+    entry = catalog["objects"].get(object_id)
+    if entry is None:
+        raise ValueError(f"{key}: no ground-truth object in .models/metadata.json")
+    path = (root / entry["pointcloud"]).resolve()
+    if not path.is_relative_to((root / ".models").resolve()):
+        raise ValueError(f"{key}: the catalog's pointcloud path must stay inside .models")
+    if entry.get("units", catalog.get("units")) != "meters":
+        raise ValueError(f"{key}: expected a Gazebo cloud in meters")
+    frame = entry.get("coordinate_frame", catalog.get("coordinate_frame"))
+    if frame == "world":
+        return load_cloud(path)
+    if frame != "model_local":
+        raise ValueError(f"{key}: unsupported Gazebo cloud coordinate frame {frame!r}")
+    if key not in transforms and depth_registration is not None:
+        from .inference import gt_pointmaps
+        from .registration import estimate_model_to_world
+
+        asset = load_cloud(path)
+        points, valid = gt_pointmaps(depth_registration)
+        transform, residual = estimate_model_to_world(asset, points[valid])
+        depth_registration["estimated_model_to_world"] = transform
+        depth_registration["model_registration_residual_m"] = residual
+        return asset @ transform[:3, :3].T + transform[:3, 3]
+    if key not in transforms:
+        raise ValueError(f"{key}: {path} is model-local; supply dataset.reconstruction.model_to_world[{key!r}] "
+                         "as the rigid 4x4 model-to-dataset-world transform (meters)")
+    transform = poses(transforms[key], "model_to_world")
+    if len(transform) != 1:
+        raise ValueError(f"{key}: expected one model_to_world transform")
+    transform = transform[0]
+    return load_cloud(path) @ transform[:3, :3].T + transform[:3, 3]
+
+
+def records(dataset, min_views, *, skip_input=None):
     kind = dataset["type"]
     cloud_files = dataset.get("ground_truth_clouds", {})
     if kind == "point_clouds":
@@ -44,6 +83,11 @@ def records(dataset, min_views):
         return
 
     root = Path(dataset["root"])
+    reconstruction = dataset.get("reconstruction", {})
+    catalog = None
+    if reconstruction.get("ground_truth") == "gazebo_models":
+        with (root / ".models" / "metadata.json").open(encoding="utf-8") as stream:
+            catalog = json.load(stream)
     split_path = root / f"selected_seqs_{dataset['split']}.json"
     with split_path.open(encoding="utf-8") as stream:
         split = json.load(stream)
@@ -56,26 +100,65 @@ def records(dataset, min_views):
     missing = requested - {f"{category}/{name}" for category, name, _ in sequences}
     if missing:
         raise ValueError(f"dataset.scenes not in split {split_path}: {', '.join(sorted(missing))}")
+    excluded = set(dataset.get("exclude_scenes", []))
+    all_scenes = {f"{category}/{name}" for category, scenes in split.items() for name in scenes}
+    if unknown := excluded - all_scenes:
+        raise ValueError(f"dataset.exclude_scenes not in split {split_path}: {sorted(unknown)}")
+    sequences = [item for item in sequences if f"{item[0]}/{item[1]}" not in excluded]
+    if dataset.get("one-sequence-each", False):
+        selected_sequences = []
+        for _, group in groupby(sequences, key=lambda item: item[0]):
+            candidates = list(group)
+            selected = next((item for item in candidates if len(set(item[2])) >= count), candidates[0])
+            selected_sequences.append(selected)
+        sequences = selected_sequences
     if not sequences:
         raise ValueError(f"no scenes in {split_path}")
-    all_scenes = {f"{category}/{name}" for category, scenes in split.items() for name in scenes}
     if unknown_clouds := cloud_files.keys() - all_scenes:
         raise ValueError(f"dataset.ground_truth_clouds has unknown scenes in {split_path}: {sorted(unknown_clouds)}")
     rng = np.random.default_rng(dataset["seed"])
-    for index, (category, sequence, frames) in enumerate(sequences[:dataset.get("limit")]):
+
+    def jobs():
+        for index, (category, sequence, frames) in enumerate(sequences[:dataset.get("limit")]):
+            unique = sorted(set(frames))
+            selected = sorted(rng.choice(unique, count, replace=False)) if len(unique) >= count else None
+            yield index, category, sequence, selected
+
+    def load(job):
+        index, category, sequence, selected = job
         scene = root / category / sequence
         safe_name = re.sub(r"[^a-zA-Z0-9_.-]", "_", f"{category}-{sequence}")
+        name = f"{index:04d}-{safe_name}"
+        if skip_input is not None and skip_input(name):
+            return name, None
         try:
-            if len(set(frames)) < count:
+            if selected is None:
                 raise ValueError(f"{scene} has fewer than {count} unique frames")
-            selected = sorted(rng.choice(sorted(set(frames)), count, replace=False))
             record = read_scene(scene, selected, dataset)
             key = f"{category}/{sequence}"
             if key in cloud_files:
                 record["points_gt"] = load_cloud(cloud_files[key])
-        except (OSError, ValueError) as exc:
+            elif catalog is not None:
+                registration = record if reconstruction.get("registration") == "depth_icp" else None
+                record["points_gt"] = gazebo_cloud(root, catalog, key, reconstruction.get("model_to_world", {}),
+                                                  depth_registration=registration)
+        except (OSError, ValueError, KeyError) as exc:
             record = exc
-        yield f"{index:04d}-{safe_name}", record
+        return name, record
+
+    workers = dataset.get("workers", 0)
+    inputs = jobs()
+    if not workers:
+        yield from map(load, inputs)
+        return
+    with ThreadPoolExecutor(max_workers=workers) as executor:
+        pending = deque(executor.submit(load, job) for job in islice(inputs, workers))
+        for job in inputs:
+            result = pending.popleft().result()
+            pending.append(executor.submit(load, job))
+            yield result
+        while pending:
+            yield pending.popleft().result()
 
 
 def read_scene(scene, selected, dataset):

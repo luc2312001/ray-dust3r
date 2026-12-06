@@ -23,10 +23,66 @@ of reporting a successful run on the remaining rows.
 
 ## Configs
 
+### Gazebo checkpoint matrix
+
+For each local checkpoint (`224_linear`, `512_linear`, `512_dpt`), use
+`configs/gazebo_<checkpoint>_<mode>.json`:
+
+| Mode | Tasks and protocol |
+| --- | --- |
+| `full` | Global multi-view depth, relative pose, reconstruction against back-projected depth, runtime |
+| `asset` | Same tasks, with reconstruction against the complete Gazebo asset registered to GT depth |
+| `depth_fusion` | Multi-view depth via confidence-weighted pair fusion, runtime |
+| `monocular` | Monocular depth with per-view median scale alignment, runtime |
+| `localization` | PnP localization and runtime; first selected frame is the query and the other two are references |
+
+Run `full` (or `asset`), `monocular`, and `localization` to cover every
+metric family. Run `depth_fusion` separately to compare the two multi-view
+depth methods. These methods do not change the model's checkpoint-defined
+depth head. Each config uses the test split with three seeded views per scene
+and no scene limit. The configs explicitly exclude
+`building_component/office__service_floor_0001_seq012`, which has only two
+valid frames, so all checkpoints use the same three-view subset.
+Add `"limit": 1` under `dataset` for a smoke run.
+The Gazebo configs set `"one-sequence-each": true` under `dataset` to evaluate
+the first alphabetical sequence with enough distinct frames in each selected
+category. Set it to `false` to evaluate all eligible sequences.
+Scene filters apply first; `limit` applies after choosing one per category.
+Gazebo configs use `"workers": 2` under `dataset` to load and preprocess
+scenes in parallel while inference runs. Set it to `0` for serial loading.
+Workers preserve scene order and sampled frames, and do not duplicate the GPU model.
+CUDA inference and global alignment run on the selected GPU. Dataset loading,
+SciPy scoring and exports still run on the CPU. On resume, completed CO3D
+records bypass scene loading; the progress line counts reused records and
+records that actually ran inference.
+
+Set `exports.compress_arrays: false` to avoid NPZ compression at the cost of
+larger files. This does not change scores and can be changed on resume.
+For a **new** CUDA run, set `inference.amp: true` to use mixed precision in
+the network forward. This can change scores and timing, so it cannot be
+changed on resume.
+For stock multi-view runs, `inference.cache_encoder: true` encodes each view
+once and reuses its features across directed pairs without changing the pair
+graph or decoder. The [512-linear fast config](configs/gazebo_512_linear_full_fast.json)
+uses a separate output directory so its runtime is not mixed with an older run.
+The 224 model uses 224×224; the 512 models use 512×384.
+
+```powershell
+python -m evaluation --config evaluation/configs/gazebo_224_linear_full.json --validate-only
+python -m evaluation --config evaluation/configs/gazebo_224_linear_full.json
+```
+
+Pair inference defaults to `inference.batch_size: 1` if omitted. It is the
+number of image pairs evaluated per forward pass, not the number of scene
+views. Larger batches can improve throughput but use more memory. The live
+localization path processes query/reference pairs individually.
+
+### Other examples
+
 | File | Inputs and protocol |
 | --- | --- |
 | [gazebo_stock.json](configs/gazebo_stock.json) | Stock DUSt3R on a deterministic held-out Gazebo sequence: multiview depth, relative pose, reconstruction, runtime |
-| [gazebo_worlds_local.json](configs/gazebo_worlds_local.json) | One test scene from the external Gazebo dataset with the local 224-linear checkpoint; CPU smoke run |
+| [gazebo_worlds_local.json](configs/gazebo_worlds_local.json) | One test scene from the external Gazebo dataset with the local 224-linear checkpoint; smoke run |
 | [co3d_ray_conditioned.json](configs/co3d_ray_conditioned.json) | Local ray checkpoint on CO3D; ground-truth pose conditioning explicitly enabled for RayRoPE modes |
 | [gazebo_refinement.json](configs/gazebo_refinement.json) | Stock DUSt3R with the separately trained post-alignment refiner |
 | [relative_pose_co3d.json](configs/relative_pose_co3d.json) | 10 sampled CO3D views, complete graph, sign-invariant translation and discrete mAA |
@@ -46,6 +102,41 @@ focal lengths are resized together. Depth uses nearest-neighbor resampling.
 Use `dataset.mask_background: false` if no object masks are available.
 
 ## External ground-truth point clouds
+
+For Gazebo's CO3D-style capture layout, set `dataset.reconstruction.style`
+to `co3d`. Choose `ground_truth: depth` for back-projected depth or
+`ground_truth: gazebo_models` to look up each sequence in
+`.models/metadata.json`. See [gazebo_worlds_models.json](configs/gazebo_worlds_models.json).
+The catalog stores reusable model-local clouds in meters. Supply the rigid
+4×4 instance placement under `dataset.reconstruction.model_to_world`,
+keyed by `category/sequence`, to put that cloud into the same world frame as
+the frame camera poses. The scene metadata's frame lists and the object orbit
+center are not a full instance pose. With `registration: depth_icp`, a missing
+manual transform is instead estimated from the masked, back-projected GT
+depth. It uses multistart rotations, SciPy nearest neighbors and a trimmed
+rigid fit without changing scale or using model predictions. Manual transforms
+take precedence. The estimated matrix and median/p90 depth-to-asset residuals
+are exported; inspect those before trusting scores, especially for symmetric
+objects or limited coverage. With manual-only registration, missing transforms are reported, not
+replaced with depth-based ground truth. A full asset cloud may include
+surfaces outside the captured views; completeness is against the full asset.
+
+For a depth-only reference, use [gazebo_worlds_local.json](configs/gazebo_worlds_local.json)
+with `dataset.reconstruction.ground_truth: depth`. The evaluator back-projects
+valid object depth pixels using intrinsics, then uses camera-to-world poses to
+merge them. No asset or instance pose is needed. Completeness measures the
+surfaces visible in the selected views, not unseen parts of the object.
+
+```sh
+python -m evaluation --config evaluation/configs/gazebo_worlds_local.json --validate-only
+python -m evaluation --config evaluation/configs/gazebo_worlds_local.json
+```
+
+To resume an interrupted run, pass `--continue` (alias `--resume`) with the
+same config and output directory. Finished records are reused, unfinished
+or failed records are retried, and the final report combines both. Older
+runs can recover from valid per-record `data.npz` files. Choose a fresh
+`output_dir` for a new run or changed evaluation settings.
 
 The evaluator can load vertex-only ASCII or binary PLY, whitespace-separated
 XYZ, and NumPy NPY `(N,3)` clouds. No depth, cameras or checkpoint are needed

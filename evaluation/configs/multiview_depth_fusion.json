@@ -1,6 +1,6 @@
 {
   "output_dir": "../runs/multiview-depth-fusion",
-  "device": "cpu",
+  "device": "cuda",
   "tasks": ["multiview_depth", "runtime"],
   "model": {
     "type": "dust3r",
@@ -10,6 +10,8 @@
     "type": "processed_co3d",
     "root": "../../data/chair2_gazebo_processed",
     "split": "test",
+    "one-sequence-each": true,
+    "workers": 2,
     "views": 3,
     "resolution": [224, 224],
     "limit": 1

@@ -1,5 +1,6 @@
 """Metric formulas from docs/Metrics/metrics.tex, independent of inference."""
 import itertools
+import os
 
 import numpy as np
 from scipy.spatial import cKDTree
@@ -72,7 +73,19 @@ def reconstruction_metrics(prediction, target, *, distance_cutoff=None,
             if np.shape(mask) != (len(query),):
                 raise ValueError("directional point mask must match its query cloud")
             query = query[np.asarray(mask, bool)]
-        distance = cKDTree(reference).query(query)[0]
+        large_search = max(len(query), len(reference)) >= 50_000 and min(len(query), len(reference)) >= 4_096
+        workers = min(4, os.cpu_count() or 1) if large_search else 1
+        if large_search and distance_cutoff is None:
+            # The KD-tree splits along coordinate axes. A rigid PCA rotation
+            # gives elongated or nearly planar clouds tighter bounding boxes.
+            # Rotating both clouds preserves Euclidean nearest-neighbor distances.
+            center = reference.mean(axis=0)
+            centered = reference - center
+            _, axes = np.linalg.eigh(centered.T @ centered)
+            reference = centered @ axes
+            query = (query - center) @ axes
+        bound = np.inf if distance_cutoff is None else distance_cutoff
+        distance = cKDTree(reference).query(query, workers=workers, distance_upper_bound=bound)[0]
         if distance_cutoff is not None:
             distance = distance[distance < distance_cutoff]
         if not len(distance):

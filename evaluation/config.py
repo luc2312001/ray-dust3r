@@ -12,14 +12,15 @@ DEFAULTS = {
     "device": "cpu",
     "model": {"type": "precomputed", "allow_gt_pose": False},
     "dataset": {"split": "test", "seed": 0, "views": 2, "resolution": [224, 224],
-                "mask_background": True},
-    "inference": {"batch_size": 1, "scene_graph": "complete", "iterations": 100, "depth_method": "global",
+                "mask_background": True, "workers": 0},
+    "inference": {"batch_size": 1, "amp": False, "cache_encoder": False, "scene_graph": "complete",
+                  "iterations": 100, "depth_method": "global",
                   "learning_rate": 0.01, "confidence": 3.0, "pnp_max_points": 100000,
                   "pnp_reprojection_px": 5.0, "warmup": 0, "repeats": 1},
     "metrics": {"monocular_alignment": "none", "multiview_alignment": "median",
                 "cloud_alignment": "none", "cloud_unit": "m", "distance_cutoff": None,
                 "translation_sign_invariant": False, "maa": "continuous"},
-    "exports": {"arrays": True, "pictures": True, "geometry": True, "preview_views": 3},
+    "exports": {"arrays": True, "compress_arrays": True, "pictures": True, "geometry": True, "preview_views": 3},
 }
 
 
@@ -31,7 +32,9 @@ def load_config(path):
         raise ValueError("config root must be a JSON object")
     allowed = {
         "model": {"checkpoint", "hub_id", "refinement"},
-        "dataset": {"type", "files", "root", "scenes", "limit", "cloud_pairs", "ground_truth_clouds"},
+        "dataset": {"type", "files", "root", "scenes", "exclude_scenes", "limit", "cloud_pairs", "ground_truth_clouds",
+                    "one-sequence-each",
+                    "reconstruction"},
     }
     unknown = supplied.keys() - DEFAULTS.keys() - {"tasks", "output_dir"}
     if unknown:
@@ -78,6 +81,28 @@ def load_config(path):
                                               ("model", "dataset", "inference", "metrics", "exports"))
     choice(model["type"], {"dust3r", "ray", "precomputed"}, "model.type")
     choice(dataset.get("type"), {"npz", "processed_co3d", "point_clouds"}, "dataset.type")
+    if dataset["workers"] and dataset["type"] != "processed_co3d":
+        raise ValueError("dataset.workers is only supported for processed_co3d")
+    if "one-sequence-each" in dataset and (
+            dataset["type"] != "processed_co3d" or type(dataset["one-sequence-each"]) is not bool):
+        raise ValueError("dataset.one-sequence-each must be a boolean for processed_co3d datasets")
+    if "reconstruction" in dataset:
+        reconstruction = dataset["reconstruction"]
+        if (dataset["type"] != "processed_co3d" or "reconstruction" not in tasks
+                or not isinstance(reconstruction, dict)
+                or set(reconstruction) - {"style", "ground_truth", "model_to_world", "registration"}
+                or reconstruction.get("style") != "co3d"
+                or reconstruction.get("ground_truth") not in {"depth", "gazebo_models"}):
+            raise ValueError("dataset.reconstruction expects style=co3d and ground_truth=depth or gazebo_models")
+        if reconstruction["ground_truth"] == "gazebo_models":
+            if "ground_truth_clouds" in dataset or metrics["cloud_unit"] != "m":
+                raise ValueError("gazebo_models uses meters and cannot be combined with ground_truth_clouds")
+        elif {"model_to_world", "registration"} & reconstruction.keys() or "ground_truth_clouds" in dataset:
+            raise ValueError("ground_truth=depth cannot be combined with model transforms or external clouds")
+        if not isinstance(reconstruction.get("model_to_world", {}), dict):
+            raise ValueError("dataset.reconstruction.model_to_world must map category/sequence to 4x4 transforms")
+        choice(reconstruction.get("registration", "manual"), {"manual", "depth_icp"},
+               "dataset.reconstruction.registration")
     if (model["type"] != "precomputed" and ("localization" in tasks or "monocular_depth" in tasks)
             and len(set(tasks) - {"runtime"}) > 1):
         raise ValueError("live localization and monocular inference need separate runs from other geometry tasks")
@@ -144,11 +169,13 @@ def load_config(path):
         split = Path(dataset["root"]) / f"selected_seqs_{dataset['split']}.json"
         if not split.is_file():
             raise FileNotFoundError(f"dataset.root/split: {split}")
-        if "scenes" in dataset and (not isinstance(dataset["scenes"], list)
-                or not all(isinstance(scene, str) for scene in dataset["scenes"])):
-            raise ValueError("dataset.scenes must list category/sequence strings")
+        for field in ("scenes", "exclude_scenes"):
+            if field in dataset and (not isinstance(dataset[field], list)
+                    or not all(isinstance(scene, str) for scene in dataset[field])):
+                raise ValueError(f"dataset.{field} must list category/sequence strings")
     for name, value, minimum in (
         ("dataset.views", dataset["views"], 1), ("dataset.seed", dataset["seed"], 0),
+        ("dataset.workers", dataset["workers"], 0),
         ("dataset.limit", dataset.get("limit", 1), 1), ("inference.batch_size", inf["batch_size"], 1),
         ("inference.iterations", inf["iterations"], 1), ("inference.warmup", inf["warmup"], 0),
         ("inference.repeats", inf["repeats"], 1), ("inference.pnp_max_points", inf["pnp_max_points"], 5),
@@ -159,8 +186,10 @@ def load_config(path):
     for name, value in (
         ("model.allow_gt_pose", model["allow_gt_pose"]),
         ("dataset.mask_background", dataset["mask_background"]),
+        ("inference.amp", inf["amp"]),
+        ("inference.cache_encoder", inf["cache_encoder"]),
         ("metrics.translation_sign_invariant", metrics["translation_sign_invariant"]),
-        *((f"exports.{key}", exports[key]) for key in ("arrays", "pictures", "geometry")),
+        *((f"exports.{key}", exports[key]) for key in ("arrays", "compress_arrays", "pictures", "geometry")),
     ):
         if type(value) is not bool:
             raise ValueError(f"{name} must be true or false")
@@ -172,6 +201,10 @@ def load_config(path):
         raise ValueError("inference.scene_graph must be complete, swin-N, logwin-N or oneref-N")
     if not isinstance(config["device"], str) or not re.fullmatch(r"cpu|cuda(?::\d+)?|mps", config["device"]):
         raise ValueError("device must be cpu, cuda, cuda:N or mps")
+    if inf["amp"] and (not config["device"].startswith("cuda") or model["type"] == "precomputed"):
+        raise ValueError("inference.amp is only supported for live CUDA inference")
+    if inf["cache_encoder"] and (model["type"] != "dust3r" or {"monocular_depth", "localization"} & set(tasks)):
+        raise ValueError("inference.cache_encoder requires stock DUSt3R scene inference")
     for key in ("monocular_alignment", "multiview_alignment"):
         choice(metrics[key], {"median", "none"}, f"metrics.{key}")
     choice(inf["depth_method"], {"global", "confidence_fusion"}, "inference.depth_method")

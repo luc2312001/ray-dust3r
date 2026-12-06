@@ -18,6 +18,8 @@
     "type": "processed_co3d",
     "root": "../../data/chair2_gazebo_processed",
     "split": "test",
+    "one-sequence-each": true,
+    "workers": 2,
     "views": 3,
     "resolution": [
       224,

@@ -1,6 +1,6 @@
 {
   "output_dir": "../runs/monocular",
-  "device": "cpu",
+  "device": "cuda",
   "tasks": [
     "monocular_depth",
     "runtime"
