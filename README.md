@@ -40,6 +40,7 @@ Official implementation of `DUSt3R: Geometric 3D Vision Made Easy`
   - [Interactive demo](#interactive-demo)
   - [Interactive demo with docker](#interactive-demo-with-docker)
 - [Usage](#usage)
+  - [Integrated G-Ray / RayRoPE model](#integrated-g-ray--rayrope-model)
   - [Post-alignment point refinement](#post-alignment-point-refinement)
 - [Training](#training)
   - [Datasets](#datasets)
@@ -256,11 +257,30 @@ if __name__ == '__main__':
 ```
 ![matching example on croco pair](assets/matching.jpg)
 
+### Integrated G-Ray / RayRoPE model
+
+Use `AsymmetricCroCo3DStereo` with `pos_embed='RoPE100'` for the original
+DUSt3R model. For ray encoding **inside** the encoder and decoder attention
+layers, use `AsymmetricCroCo3DRayStereo` from `dust3r.ray_model`. In the
+[training commands below](#training), use the new class name and select
+`pos_embed='G-Ray'`, `'RayRoPE'`, or `'G-Ray+RayRoPE'` (the ray model's default).
+
+Each input view needs `camera_intrinsics` of shape `(B, 3, 3)`, calibrated for
+the resized and cropped input. RayRoPE and the combined mode also require
+finite, invertible camera-to-world transforms in `camera_pose` of shape
+`(B, 4, 4)`. The model does not estimate this calibration from RGB alone.
+The combined mode applies G-Ray followed by RayRoPE, then inverts the output
+transforms in reverse order.
+
+`AsymmetricCroCo3DRayStereo.from_pretrained()` loads local integrated ray
+checkpoints even if their training configuration used the original class name.
+Loading a stock checkpoint does not turn it into a trained ray model.
+
 ### Post-alignment point refinement
 
-The original DUSt3R and CroCo attention architecture remains unchanged and
-continues to use its configured 2D RoPE. G-Ray and RayRoPE are available in a
-separate residual pointmap refiner that runs **after scene optimization**:
+G-Ray and RayRoPE can also be used in a separate residual pointmap refiner
+that runs **after scene optimization**. It does not require the integrated
+ray model:
 
 ```python
 from dust3r.refinement import MultiViewPointRefinement, refine_scene

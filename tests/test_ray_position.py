@@ -6,7 +6,7 @@ import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "croco"))
 
-from models.blocks import Attention
+from models.ray_blocks import RayAttention
 from models.ray_position import GRayRayRoPE, GRayRoPE, RayRoPE, ray_angles
 
 
@@ -41,7 +41,7 @@ def test_g_ray_pinhole_and_ray_map_coordinates_match():
 
 
 def test_g_ray_attention_preserves_shape_and_gradients():
-    attention = Attention(dim=32, num_heads=4, rope=GRayRoPE())
+    attention = RayAttention(dim=32, num_heads=4, rope=GRayRoPE())
     features = torch.randn(2, 5, 32, requires_grad=True)
     angles = torch.randn(2, 5, 2)
 

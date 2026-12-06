@@ -1,0 +1,53 @@
+\vspace*{-5mm} 
+\section{Introduction}
+\label{sec:intro}
+Unconstrained image-based dense 3D reconstruction from multiple views is one of a few long-researched end-goals of computer vision~\cite{dame2013dense,pointnet,nerf}.
+In a nutshell, the task aims at estimating the 3D geometry and camera parameters of a particular scene, given a set of photographs of this scene.
+Not only does it have numerous applications like mapping~\cite{mur2015orb, orb-slam3} , navigation~\cite{chaplot2020learning}, archaeology~\cite{peppa2018archaeological, thrun2002probabilistic}, cultural heritage preservation~\cite{culturalheritage}, robotics~\cite{ozyecsil2017survey}, but perhaps more importantly, it holds a fundamentally special place among all 3D vision tasks.
+Indeed, it subsumes nearly all of the other geometric 3D vision tasks.
+Thus, modern approaches for 3D reconstruction consists in assembling the fruits of decades of advances in various sub-fields such as keypoint detection~\cite{sift,r2d2,superpoint,dusmanu19} and matching~\cite{superglue,sun2021loftr,brachmann19neural,lindenberger2023lightglue}, robust estimation~\cite{barath2023affineglue,brachmann19neural,zhao21progressive}, %
+Structure-from-Motion (SfM) and Bundle Adjustment (BA)~\cite{disco2013pami, colmapsfm, pixsfm}, dense Multi-View Stereo (MVS)~\cite{colmapmvs,vis-mvsnet,cvp-mvsnet,pathcmatchnet,casmvsnet}, etc.
+
+In the end, modern SfM and MVS pipelines boil down to solving a series of \emph{minimal problems}: matching points, finding essential matrices, triangulating points, sparsely reconstructing the scene, estimating cameras and finally performing dense reconstruction.
+Considering recent advances, this rather complex chain is of course a viable solution in some settings~\cite{unisurf,neus,geoneus,idr,neat,hfneus,nerfingmvs}, yet we argue it is quite unsatisfactory: each sub-problem is not solved perfectly and adds noise to the next step, increasing the complexity and the engineering effort required for the pipeline to work as a whole. 
+In this regard, the absence of communication between each sub-problem is quite telling: it would seem more reasonable if they helped each other, \ie dense reconstruction should naturally benefit from the sparse scene that was built to recover camera poses, and vice-versa. 
+On top of that, key steps in this pipeline are brittle and prone to break in many cases~\cite{pixsfm}.
+For instance, the crucial stage of SfM that serves to estimate all camera parameters, is typically known to fail in many common situations, \eg when the number of scene views is low~\cite{eth3d}, for objects with non-Lambertian surfaces~\cite{chen22nonlambertian}, in case of insufficient camera motion~\cite{orb-slam3}, etc. 
+This is concerning, because in the end, ``an MVS algorithm is only as good as the quality of the input images and camera parameters''~\cite{furu_tuto}.
+
+In this paper, we present \DUSTER{}, a radically novel approach for Dense Unconstrained Stereo 3D Reconstruction from un-calibrated and un-posed cameras. 
+The main component is a network that can regress a dense and accurate scene representation solely from a \emph{pair} of images, without prior information regarding the scene nor the cameras (not even the intrinsic parameters). 
+The resulting scene representation is based on \emph{3D pointmaps} with  rich properties: they simultaneously encapsulate (a) the scene geometry, (b) the relation between pixels and scene points and (c) the relation between the two viewpoints.
+From this output alone, practically all scene parameters (\ie cameras and scene geometry) can be straightforwardly extracted. 
+This is possible because our network jointly processes the input images and the resulting 3D pointmaps, thus learning to associate 2D structures with 3D shapes, and having the opportunities of solving multiple minimal problems simultaneously, enabling internal `collaboration' between them.
+
+Our model is trained in a fully-supervised manner using a simple regression loss, leveraging large public datasets for which ground-truth annotations are either synthetically generated~\cite{Savva_2019_ICCV,MIFDB16}, reconstructed from SfM softwares~\cite{megadepth,blendedMVS} or captured using dedicated sensors~\cite{co3d,Sun_2020_CVPR,scannet++,arkitscenes}. 
+We drift away from the trend of integrating task-specific modules \cite{ec-sfm}, and instead adopt a fully data-driven strategy based on a generic transformer architecture, not enforcing any geometric constraints at inference, but being able to benefit from powerful pretraining schemes.
+The network learns strong geometric and shape priors, which are reminiscent of those commonly leveraged in MVS, like shape from texture, shading or contours~\cite{shan2014occluding}. 
+
+
+
+
+
+
+
+
+To fuse predictions from multiple images pairs, we revisit bundle adjustment (BA) for the case of pointmaps, hereby achieving full-scale MVS.
+We introduce a global alignment procedure that, contrary to BA, does not involve minimizing reprojection errors.
+Instead, we optimize the camera pose and geometry alignment directly in 3D space, which is fast and shows excellent convergence in practice.
+Our experiments show that the reconstructions are accurate and consistent between views in real-life scenarios with various unknown sensors. 
+We further demonstrate that the same architecture can handle \emph{real-life} monocular and multi-view reconstruction scenarios seamlessly. %
+Examples of reconstructions are shown in~\cref{fig:qualiCC} and in the accompanying \href{https://dust3r.europe.naverlabs.com}{video}. 
+
+
+In summary, our contributions are fourfold.
+First, we present the first holistic end-to-end 3D reconstruction pipeline from un-calibrated and un-posed images, that unifies monocular and %
+binocular 3D
+reconstruction.  
+Second, we introduce the pointmap representation for MVS applications, that enables the network to predict the 3D shape in a canonical frame, while preserving the implicit relationship between pixels and the scene. This effectively drops many constraints of the usual perspective camera formulation.
+Third, we introduce an optimization procedure to globally align  pointmaps in the context of multi-view 3D reconstruction. 
+Our procedure can extract effortlessly all usual intermediary outputs of the classical SfM and MVS pipelines. 
+In a sense, our approach unifies all 3D vision tasks and considerably simplifies over  the traditional reconstruction pipeline, making \duster{} seem simple and easy in comparison.
+Fourth, we demonstrate promising performance on a range of 3D vision tasks
+In particular, our all-in-one model achieves state-of-the-art results on monocular and multi-view depth benchmarks, as well as multi-view camera pose estimation. 
+

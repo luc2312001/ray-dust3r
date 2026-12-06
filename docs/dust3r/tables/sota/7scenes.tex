@@ -1,0 +1,31 @@
+\begin{table*}[t!] 
+\begin{center}
+\small
+\renewcommand\arraystretch{1.2}
+\resizebox{0.8\textwidth}{!}{
+\setlength{\tabcolsep}{2pt}
+
+\begin{tabular}{llccccccccccccc}
+\hline
+\specialrule{1.5pt}{0.5pt}{0.5pt} 
+\multicolumn{2}{l}{\multirow{2}{*}{Methods}} & \multicolumn{7}{c}{7Scenes (Indoor)~\cite{7scenes}}                                              &  & \multicolumn{5}{c}{Cambridge (Outdoor)~\cite{cambridge}}                       \\ \cline{3-9} \cline{11-15} 
+\multicolumn{2}{l}{}                         & Chess     & Fire      & Heads     & Office    & Pumpkin   & Kitchen   & Stairs    &  & S. Facade & O. Hospital & K. College & St.Mary’s & G. Court   \\ \specialrule{1.5pt}{0.5pt}{0.5pt} 
+\multirow{2}{*}{\rotatebox{90}{FM}}      & AS~\cite{SattlerPriorityLoc2017}     & 4/1.96 & 3/1.53 & 2/1.45 & 9/3.61 & 8/3.10 & 7/3.37 & \textbf{3}/2.22 &  & \textbf{4}/0.21    & 20/0.36     & 13/0.22    & 8/0.25    & 24/\bf{0.13}    \\
+                         & HLoc ~\cite{hfnet}                & \bf{2/0.79} & \bf{2/0.87} & \bf{2/0.92} & \bf{3/0.91} & \bf{5/1.12} & \bf{4/1.25} & 6/\bf{1.62} &  & \bf{4/0.2}  & \bf{15/0.3}    & \bf{12/0.20}  & \bf{7/0.21} & \textbf{11}/0.16  \\ \hline
+\multirow{7}{*}{\rotatebox{90}{E2E}}     & DSAC*~\cite{dsac*}             & \textbf{2}/1.10 & \textbf{2}/1.24 & \textbf{1}/1.82 & \textbf{3}/1.15 & \textbf{4}/1.34 & 4/1.68 & \textbf{3}/1.16 &  & \textbf{5}/0.3  & \textbf{15/0.3}    & 15/0.3   & 13/0.4  & 49/0.3   \\
+                             & HSCNet~\cite{li2020hscnet}           & \textbf{2/0.7}  & \textbf{2}/0.9  & \textbf{1}/0.9  & \textbf{3/0.8}  & \textbf{4/1.0}  & 4/\textbf{1.2}  & \textbf{3}/\textbf{0.8}  &  & 6/0.3  & 19/\textbf{0.3}    & 18/0.3   & 9/0.3  & 28/0.2   \\
+                         & PixLoc~\cite{sarlin21pixloc}            & \textbf{2}/0/80    & \textbf{2/0.73}    & \textbf{1/0.82}    & \textbf{3}/0.82    & \textbf{4}/1.21    & \textbf{3/1.20}    & 5/1.30    &  & \bf{5/0.23} & 16/0.32   & 14/0.24  & 10/0.34 & 30/0.14  \\
+                         & SC-wLS~\cite{sc_wls_eccv2022}           & 3/0.76 & 5/1.09 & 3/1.92 & 6/0.86 & 8/1.27 & 9/1.43 & 12/2.80 &  & 11/0.7  & 42/1.7    & 14/0.6   & 39/1.3  & 164/0.9   \\
+                         & NeuMaps ~\cite{neumap}          & \textbf{2}/0.81 & 3/1.11 & 2/1.17 & \textbf{3}/0.98 & \textbf{4}/1.11 & 4/1.33 & 4/1.12 &  & 6/0.25 & 19/0.36   & 14/0.19  & 17/0.53 & \textbf{6/ 0.10} \\ \cline{2-15} 
+                         &{\bf \duster{} 224-NoCroCo }               & 5/1.76 & 6/2.02 & 3/1.75 & 5/1.54 & 9/2.35 & 6/1.82 & 34/7.81 &  & 24/1.33 & 79/1.17   & 69/1.15  & 46/1.51 & 143/1.32  \\
+                         &{\bf \duster \ 224}               & 3/0.96 & 3/1.02 & \textbf{1}/1.00 & 4/1.04 & 5/1.26 & 4/1.36 & 21/4.08 &  & 9/0.38 & 26/0.46   & 20/0.32  & 11/0.38 & 36/0.24  \\
+                         &{\bf \duster \ 512}              & 3/0.97 & 3/0.95 & 2/1.37 & \textbf{3}/1.01 & \textbf{4}/1.14 & 4/1.34 & 11/2.84 &  & 6/0.26 & 17/0.33   & \textbf{11/0.20}& \textbf{7/0.24} & 38/0.16  \\ \specialrule{1.5pt}{0.5pt}{0.5pt} 
+\end{tabular}
+}
+
+\caption{Absolute camera pose on 7Scenes~\cite{7scenes} and Cambridge-Landmarks~\cite{cambridge} datasets. We report the median translation and rotation errors ($cm/ ^{\circ}$) to feature matching (FM) based and end-to-end (E2E) learning-base methods. The best results at each category are in \bf{bold}.}
+\label{tab:cambridge}
+\normalsize
+\vspace*{-8mm}
+\end{center}
+\end{table*}

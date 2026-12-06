@@ -1,0 +1,31 @@
+{
+  "output_dir": "../runs/gazebo-refinement",
+  "device": "cuda",
+  "tasks": [
+    "multiview_depth",
+    "relative_pose",
+    "reconstruction",
+    "runtime"
+  ],
+  "model": {
+    "type": "dust3r",
+    "hub_id": "naver/DUSt3R_ViTLarge_BaseDecoder_224_linear",
+    "refinement": {
+      "checkpoint": "../../checkpoints/refiner-final.pth"
+    }
+  },
+  "dataset": {
+    "type": "processed_co3d",
+    "root": "../../data/chair2_gazebo_processed",
+    "split": "test",
+    "views": 3,
+    "resolution": [
+      224,
+      224
+    ],
+    "limit": 1
+  },
+  "metrics": {
+    "cloud_alignment": "cameras"
+  }
+}

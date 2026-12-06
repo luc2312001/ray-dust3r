@@ -1,0 +1,4621 @@
+
+\documentclass[11pt,a4paper]{article}
+
+% =========================================================
+% Packages
+% =========================================================
+
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{graphicx}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{enumitem}
+
+% =========================================================
+% Mathematical commands
+% =========================================================
+
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\ind}{\mathbb{1}}
+\newcommand{\norm}[1]{\left\lVert #1 \right\rVert}
+\newcommand{\abs}[1]{\left| #1 \right|}
+\newcommand{\SO}{\mathrm{SO}(3)}
+\newcommand{\SE}{\mathrm{SE}(3)}
+\newcommand{\Sim}{\mathrm{Sim}(3)}
+\newcommand{\GT}{\mathrm{gt}}
+\newcommand{\Pred}{\mathrm{pred}}
+\newcommand{\clip}{\operatorname{clip}}
+
+% =========================================================
+% Document information
+% =========================================================
+
+\title{
+    \textbf{DUSt3R Evaluation Metrics Specification}\\[0.5em]
+    \large Mathematical Formulations, Data Requirements,
+    Evaluation Procedures and Benchmark Results
+}
+
+\author{}
+\date{}
+
+\begin{document}
+
+\maketitle
+\tableofcontents
+\newpage
+
+% =========================================================
+\section{Introduction}
+% =========================================================
+
+DUSt3R (Dense and Unconstrained Stereo 3D Reconstruction)
+\cite{dust3r} is a geometric computer vision framework
+that directly predicts dense three-dimensional pointmaps
+from pairs of RGB images.
+
+From the predicted pointmaps, several geometric quantities
+can be recovered, including:
+
+\begin{itemize}
+    \item Three-dimensional scene geometry.
+    \item Monocular depth maps.
+    \item Multi-view depth maps.
+    \item Relative camera poses.
+    \item Absolute camera poses.
+    \item Camera intrinsic parameters.
+\end{itemize}
+
+The original DUSt3R paper evaluates the proposed method
+across five major geometric computer vision tasks:
+
+\begin{enumerate}
+    \item Visual localization.
+    \item Multi-view relative camera pose estimation.
+    \item Monocular depth estimation.
+    \item Multi-view depth estimation.
+    \item Three-dimensional reconstruction.
+\end{enumerate}
+
+This document specifies only the evaluation metrics
+reported in Sections 4.1--4.5 and Tables 1--4 of the
+original DUSt3R paper.
+
+Mathematical expressions and computation procedures are
+provided to clarify the reported metrics. Where the paper
+does not fully specify implementation details, the
+corresponding reference benchmark protocol must be followed
+to reproduce the published results.
+
+% =========================================================
+\section{Overview of Evaluation Metrics}
+% =========================================================
+
+\begin{longtable}{
+    p{0.27\textwidth}
+    p{0.30\textwidth}
+    p{0.32\textwidth}
+}
+\toprule
+\textbf{Evaluation Task}
+&
+\textbf{Metrics}
+&
+\textbf{Datasets}
+\\
+\midrule
+\endhead
+
+Visual localization
+&
+Median translation error,
+median rotation error
+&
+7Scenes, Cambridge Landmarks
+\\
+
+Multi-view pose estimation
+&
+RRA@15, RTA@15, mAA@30
+&
+CO3Dv2, RealEstate10K
+\\
+
+Monocular depth estimation
+&
+AbsRel, $\delta_{1.25}$
+&
+DDAD, KITTI, BONN, NYUv2, TUM
+\\
+
+Multi-view depth estimation
+&
+AbsRel, $\tau_{1.03}$, runtime
+&
+KITTI, ScanNet, ETH3D, DTU,
+Tanks and Temples
+\\
+
+3D reconstruction
+&
+Accuracy, Completeness, Overall Error
+&
+DTU
+\\
+
+\bottomrule
+\end{longtable}
+
+Throughout this document:
+
+\begin{itemize}
+    \item $\downarrow$ indicates that lower values
+          represent better performance.
+    \item $\uparrow$ indicates that higher values
+          represent better performance.
+\end{itemize}
+
+% =========================================================
+\section{Mathematical Notation}
+% =========================================================
+
+\begin{longtable}{
+    p{0.25\textwidth}
+    p{0.65\textwidth}
+}
+\toprule
+\textbf{Symbol}
+&
+\textbf{Description}
+\\
+\midrule
+\endhead
+
+$I_i$
+&
+RGB image associated with camera view $i$.
+\\
+
+$H,W$
+&
+Image height and width.
+\\
+
+$V$
+&
+Number of camera views.
+\\
+
+$D_i$
+&
+Ground-truth depth map of camera view $i$.
+\\
+
+$\hat{D}_i$
+&
+Predicted depth map of camera view $i$.
+\\
+
+$M_i$
+&
+Valid ground-truth pixel mask.
+\\
+
+$\Omega_i$
+&
+Set of valid evaluation pixels.
+\\
+
+$X_i$
+&
+Ground-truth three-dimensional pointmap.
+\\
+
+$\hat{X}_i$
+&
+Predicted three-dimensional pointmap.
+\\
+
+$P$
+&
+Predicted three-dimensional point cloud.
+\\
+
+$G$
+&
+Ground-truth three-dimensional point cloud.
+\\
+
+$N$
+&
+Number of predicted three-dimensional points.
+\\
+
+$M$
+&
+Number of ground-truth three-dimensional points.
+\\
+
+$K_i$
+&
+Ground-truth camera intrinsic matrix.
+\\
+
+$R_i$
+&
+Ground-truth camera rotation matrix.
+\\
+
+$\hat{R}_i$
+&
+Predicted camera rotation matrix.
+\\
+
+$t_i$
+&
+Ground-truth camera translation vector.
+\\
+
+$\hat{t}_i$
+&
+Predicted camera translation vector.
+\\
+
+$T_i$
+&
+Ground-truth camera-to-world transformation.
+\\
+
+$\hat{T}_i$
+&
+Predicted camera-to-world transformation.
+\\
+
+$c_i$
+&
+Ground-truth camera center in world coordinates.
+\\
+
+$\hat{c}_i$
+&
+Predicted camera center in world coordinates.
+\\
+
+$s$
+&
+Uniform geometric scale factor.
+\\
+
+$\theta$
+&
+Angular error threshold.
+\\
+
+$\mathcal{E}$
+&
+Set of evaluated camera pairs.
+\\
+
+$\ind[\cdot]$
+&
+Indicator function.
+\\
+
+\bottomrule
+\end{longtable}
+
+The indicator function is defined as
+
+\begin{equation}
+\ind[A]
+=
+\begin{cases}
+1, & \text{if condition } A \text{ is true},\\
+0, & \text{otherwise}.
+\end{cases}
+\end{equation}
+
+% =========================================================
+\section{Ground-Truth Data Requirements}
+% =========================================================
+
+\subsection{Required Data by Metric}
+
+\begin{table}[htbp]
+\centering
+\small
+\resizebox{\textwidth}{!}{
+\begin{tabular}{lccccc}
+\toprule
+\textbf{Metric}
+&
+\textbf{GT Depth}
+&
+\textbf{GT Cloud}
+&
+\textbf{GT Intrinsics}
+&
+\textbf{GT Rotation}
+&
+\textbf{GT Translation}
+\\
+\midrule
+
+Accuracy
+& -- & Yes & -- & -- & --\\
+
+Completeness
+& -- & Yes & -- & -- & --\\
+
+Overall Error
+& -- & Yes & -- & -- & --\\
+
+AbsRel
+& Yes & -- & -- & -- & --\\
+
+$\delta_{1.25}$
+& Yes & -- & -- & -- & --\\
+
+$\tau_{1.03}$
+& Yes & -- & -- & -- & --\\
+
+RRA@15
+& -- & -- & -- & Yes & --\\
+
+RTA@15
+& -- & -- & -- & -- & Yes$^*$\\
+
+mAA@30
+& -- & -- & -- & Yes & Yes\\
+
+Median Translation Error
+& -- & -- & -- & -- & Yes$^*$\\
+
+Median Rotation Error
+& -- & -- & -- & Yes & --\\
+
+Runtime
+& -- & -- & -- & -- & --\\
+
+\bottomrule
+\end{tabular}
+}
+\caption{Direct ground-truth requirements for the
+evaluation metrics reported in DUSt3R.}
+\label{tab:gt_requirements}
+\end{table}
+
+The table specifies direct metric computation requirements.
+
+Camera intrinsic and extrinsic parameters may additionally
+be required to generate ground-truth geometry, recover
+predicted camera poses, or perform benchmark-specific
+alignment.
+
+$^*$Translation metrics require either camera centers
+or translation vectors expressed in the appropriate
+coordinate system. Rotation matrices may be required
+to derive these quantities from camera extrinsics.
+
+% ---------------------------------------------------------
+\subsection{Data Representation}
+% ---------------------------------------------------------
+
+\begin{longtable}{
+    p{0.27\textwidth}
+    p{0.25\textwidth}
+    p{0.38\textwidth}
+}
+\toprule
+\textbf{Data}
+&
+\textbf{Dimension}
+&
+\textbf{Description}
+\\
+\midrule
+\endhead
+
+RGB image
+&
+$H\times W\times3$
+&
+Input image.
+\\
+
+Depth map
+&
+$H\times W$
+&
+Per-pixel camera Z-depth.
+\\
+
+Valid mask
+&
+$H\times W$
+&
+Identifies valid evaluation pixels.
+\\
+
+Pointmap
+&
+$H\times W\times3$
+&
+Pixel-aligned three-dimensional coordinates.
+\\
+
+Point cloud
+&
+$N\times3$
+&
+Unordered three-dimensional points.
+\\
+
+Camera intrinsic matrix
+&
+$3\times3$
+&
+Camera calibration parameters.
+\\
+
+Camera rotation
+&
+$3\times3$
+&
+Camera orientation matrix.
+\\
+
+Camera translation
+&
+$3$
+&
+Camera translation vector.
+\\
+
+Camera pose
+&
+$4\times4$
+&
+Homogeneous camera transformation.
+\\
+
+\bottomrule
+\end{longtable}
+
+% =========================================================
+\section{Geometric Data Preparation}
+% =========================================================
+
+% ---------------------------------------------------------
+\subsection{Camera Intrinsic Parameters}
+% ---------------------------------------------------------
+
+The camera intrinsic matrix is defined as
+
+\begin{equation}
+K_i=
+\begin{bmatrix}
+f_{x,i} & 0 & c_{x,i}\\
+0 & f_{y,i} & c_{y,i}\\
+0 & 0 & 1
+\end{bmatrix},
+\end{equation}
+
+where
+
+\begin{itemize}
+    \item $f_{x,i}$ and $f_{y,i}$ are the focal lengths
+          expressed in pixels.
+    \item $c_{x,i}$ and $c_{y,i}$ are the coordinates
+          of the principal point.
+\end{itemize}
+
+% ---------------------------------------------------------
+\subsection{Camera Extrinsic Parameters}
+% ---------------------------------------------------------
+
+For this specification, camera poses follow the
+camera-to-world convention:
+
+\begin{equation}
+T_i=
+\begin{bmatrix}
+R_i&t_i\\
+0&1
+\end{bmatrix}
+\in\SE.
+\end{equation}
+
+The rotation matrix satisfies
+
+\begin{equation}
+R_i^\top R_i=I,
+\qquad
+\det(R_i)=1.
+\end{equation}
+
+Under the camera-to-world convention,
+
+\begin{equation}
+c_i=t_i.
+\end{equation}
+
+If the dataset uses the world-to-camera convention,
+
+\begin{equation}
+T_{\mathrm{w2c}}=
+\begin{bmatrix}
+R&t\\
+0&1
+\end{bmatrix},
+\end{equation}
+
+then the camera center in world coordinates is
+
+\begin{equation}
+c=-R^\top t.
+\end{equation}
+
+The original DUSt3R paper uses world-to-camera poses
+in its pointmap transformation formulation. The equivalent
+camera-to-world convention is used here for clarity.
+
+% ---------------------------------------------------------
+\subsection{Ground-Truth Depth Map to Pointmap}
+% ---------------------------------------------------------
+
+Given a pixel location $(u,v)$ and its ground-truth
+Z-depth value $D_i(u,v)$, define the homogeneous image
+coordinate as
+
+\begin{equation}
+\tilde{p}=
+\begin{bmatrix}
+u\\v\\1
+\end{bmatrix}.
+\end{equation}
+
+The corresponding three-dimensional point in the
+local camera coordinate system is
+
+\begin{equation}
+\boxed{
+X_i^{\mathrm{cam}}(u,v)
+=
+D_i(u,v)K_i^{-1}\tilde{p}
+}
+\end{equation}
+
+Expanding the above equation gives
+
+\begin{align}
+x &=
+\frac{(u-c_{x,i})D_i(u,v)}{f_{x,i}},
+\\
+y &=
+\frac{(v-c_{y,i})D_i(u,v)}{f_{y,i}},
+\\
+z &= D_i(u,v).
+\end{align}
+
+This formulation assumes that the depth map represents
+camera Z-depth rather than Euclidean distance along
+the viewing ray.
+
+If the depth sensor provides Euclidean ray distance,
+the corresponding conversion is
+
+\begin{equation}
+X_i^{\mathrm{cam}}(u,v)
+=
+D_i^{\mathrm{ray}}(u,v)
+\frac{K_i^{-1}\tilde{p}}
+{\norm{K_i^{-1}\tilde{p}}_2}.
+\end{equation}
+
+% ---------------------------------------------------------
+\subsection{Pointmap to Global Point Cloud}
+% ---------------------------------------------------------
+
+A local pointmap is transformed into world coordinates
+using its camera pose:
+
+\begin{equation}
+\boxed{
+X_i^{\mathrm{world}}(u,v)
+=
+R_iX_i^{\mathrm{cam}}(u,v)+t_i
+}
+\end{equation}
+
+A reference point cloud can be generated by merging
+the valid points from multiple views:
+
+\begin{equation}
+G_{\mathrm{observed}}
+=
+\bigcup_{i=1}^{V}
+\left\{
+X_i^{\mathrm{world}}(u,v)
+\mid M_i(u,v)=1
+\right\}.
+\end{equation}
+
+However, such a point cloud contains only surfaces
+observed by the available cameras.
+
+For evaluating complete reconstruction, an independent
+reference surface, such as a scanned point cloud or
+a sampled reference mesh, may be required.
+
+The original DTU reconstruction evaluation uses
+the reference geometry and evaluation protocol
+provided by the DTU benchmark.
+
+% ---------------------------------------------------------
+\subsection{Depth Extraction from DUSt3R Pointmaps}
+% ---------------------------------------------------------
+
+DUSt3R predicts pointmaps rather than directly predicting
+scalar depth maps.
+
+Given a pointmap expressed in its own camera coordinate
+system,
+
+\begin{equation}
+\hat{X}_i^{\mathrm{cam}}
+\in\R^{H\times W\times3},
+\end{equation}
+
+the depth prediction is obtained from the Z-coordinate:
+
+\begin{equation}
+\boxed{
+\hat{D}_i(u,v)
+=
+\hat{X}_i^{\mathrm{cam}}(u,v,2)
+}
+\end{equation}
+
+Here, the coordinate index follows zero-based indexing.
+
+For an image pair $(I_1,I_2)$, DUSt3R predicts
+
+\begin{equation}
+\hat{X}^{1,1},
+\qquad
+\hat{X}^{2,1},
+\end{equation}
+
+where both pointmaps are expressed in the coordinate
+system of the first camera.
+
+Consequently,
+
+\begin{equation}
+\hat{D}_1(u,v)
+=
+\hat{X}^{1,1}(u,v,2).
+\end{equation}
+
+However, the Z-coordinate of $\hat{X}^{2,1}$ does not
+directly represent the local camera depth of view 2.
+
+The second pointmap must first be transformed into
+the second camera coordinate system, or a prediction
+expressed directly in that coordinate system must
+be obtained.
+
+% =========================================================
+\section{Evaluation Alignment Protocol}
+% =========================================================
+
+DUSt3R predicts pointmaps up to an unknown scale factor.
+
+Without appropriate alignment, a geometrically correct
+prediction may exhibit large errors simply because its
+global scale or reference coordinate system differs
+from the ground truth.
+
+The evaluation alignment procedure depends on the task.
+
+% ---------------------------------------------------------
+\subsection{Depth Scale Alignment}
+% ---------------------------------------------------------
+
+The multi-view depth evaluation in the original DUSt3R
+paper follows the median depth alignment protocol
+described in \cite{robustmvd}.
+
+Let $\Omega_i$ denote the valid ground-truth pixels:
+
+\begin{equation}
+\Omega_i=
+\left\{
+p \mid
+M_i(p)=1,\;
+D_i(p)>0,\;
+D_i(p)\text{ is finite}
+\right\}.
+\end{equation}
+
+The depth scale factor is
+
+\begin{equation}
+\boxed{
+s_i=
+\frac{
+\operatorname{median}_{p\in\Omega_i}D_i(p)
+}{
+\operatorname{median}_{p\in\Omega_i}\hat{D}_i(p)
+}
+}
+\end{equation}
+
+The scale-aligned depth prediction is
+
+\begin{equation}
+\boxed{
+\hat{D}_i'(p)=s_i\hat{D}_i(p)
+}
+\end{equation}
+
+The resulting depth map is subsequently used to calculate
+the relative depth metrics.
+
+The alignment requires positive, finite predicted
+depth values over the relevant evaluation region.
+
+\paragraph{Example.}
+
+Suppose the ground-truth depth values are
+
+\begin{equation}
+D=[1,2,3,4,5]\;\mathrm{m},
+\end{equation}
+
+while the predictions are
+
+\begin{equation}
+\hat{D}=[2,4,6,8,10].
+\end{equation}
+
+Then
+
+\begin{equation}
+s=
+\frac{3}{6}
+=
+0.5.
+\end{equation}
+
+After alignment,
+
+\begin{equation}
+\hat{D}'=[1,2,3,4,5].
+\end{equation}
+
+Therefore, the prediction achieves perfect depth
+accuracy after scale alignment despite having an
+incorrect original scale.
+
+\paragraph{Limitation.}
+
+Scale-aligned depth metrics evaluate depth structure
+independently of absolute metric scale.
+
+The paper explicitly describes median alignment for
+multi-view depth estimation. The exact monocular
+depth preprocessing and alignment settings should
+follow the corresponding reference evaluation protocol.
+
+% ---------------------------------------------------------
+\subsection{Three-Dimensional Reconstruction Alignment}
+% ---------------------------------------------------------
+
+For the DTU reconstruction evaluation, the DUSt3R paper
+aligns predictions to the ground-truth coordinate system
+by fixing the relevant parameters in its global alignment
+framework.
+
+The general effect of a similarity transformation
+can be represented as
+
+\begin{equation}
+p_i'=sRp_i+t,
+\end{equation}
+
+where
+
+\begin{itemize}
+    \item $s>0$ is a uniform scale factor.
+    \item $R\in\SO$ is a rotation matrix.
+    \item $t\in\R^3$ is a translation vector.
+\end{itemize}
+
+The transformed point cloud is
+
+\begin{equation}
+P'=
+\{sRp_i+t\mid p_i\in P\}.
+\end{equation}
+
+This expression illustrates the relationship between
+coordinate alignment and geometric evaluation.
+
+It is not a replacement for the exact DUSt3R global
+alignment procedure or the DTU evaluation protocol.
+
+\paragraph{Important distinction.}
+
+DUSt3R does not require ground-truth camera parameters
+as inputs to its unconstrained reconstruction network.
+
+However, ground-truth information is used during the
+evaluation alignment procedure to express reconstructed
+geometry in the reference coordinate system.
+
+Therefore, the reported DTU errors should not be
+interpreted as independent absolute-scale recovery errors.
+
+% =========================================================
+\section{Three-Dimensional Reconstruction Metrics}
+% =========================================================
+
+\subsection{Problem Definition}
+
+Three-dimensional reconstruction evaluation measures
+the geometric similarity between a reconstructed point
+cloud and its ground-truth reference geometry.
+
+Let
+
+\begin{align}
+P &= \{p_1,p_2,\ldots,p_N\},
+\\
+G &= \{g_1,g_2,\ldots,g_M\},
+\end{align}
+
+where
+
+\begin{equation}
+p_i,g_j\in\R^3.
+\end{equation}
+
+Both point clouds must be expressed in a common
+coordinate system and compatible physical units.
+
+Unlike pixel-aligned pointmaps, unordered point clouds
+do not necessarily contain explicit one-to-one
+correspondences.
+
+Therefore, the DUSt3R reconstruction evaluation uses
+nearest-neighbor Euclidean distances.
+
+Define the distance from a point $x$ to a point set $S$:
+
+\begin{equation}
+d(x,S)
+=
+\min_{y\in S}\norm{x-y}_2.
+\end{equation}
+
+The Euclidean distance between two points is
+
+\begin{equation}
+\norm{p-g}_2
+=
+\sqrt{
+(p_x-g_x)^2+
+(p_y-g_y)^2+
+(p_z-g_z)^2
+}.
+\end{equation}
+
+The original paper reports three reconstruction metrics:
+
+\begin{enumerate}
+    \item Accuracy.
+    \item Completeness.
+    \item Overall Error.
+\end{enumerate}
+
+These metrics are evaluated on the DTU dataset
+\cite{dtu}.
+
+% ---------------------------------------------------------
+\subsection{Accuracy}
+% ---------------------------------------------------------
+
+\paragraph{Metric name.}
+Accuracy (Acc).
+
+\paragraph{Objective.}
+
+Accuracy measures how close the predicted three-dimensional
+points are to the ground-truth surface.
+
+It evaluates whether reconstructed points are placed
+at geometrically correct locations.
+
+The metric penalizes:
+
+\begin{itemize}
+    \item Incorrectly positioned points.
+    \item Floating points.
+    \item Surface displacement.
+    \item Geometric reconstruction noise.
+    \item Incorrectly reconstructed structures.
+\end{itemize}
+
+\paragraph{Required ground-truth data.}
+
+\begin{itemize}
+    \item Ground-truth point cloud $G$.
+    \item Benchmark-specific observation masks,
+          when applicable.
+\end{itemize}
+
+\paragraph{Required prediction.}
+
+\begin{itemize}
+    \item Reconstructed point cloud $P$.
+\end{itemize}
+
+\paragraph{Preconditions.}
+
+\begin{itemize}
+    \item Compatible coordinate systems.
+    \item Compatible physical scale.
+    \item Valid and nonempty point clouds.
+    \item Consistent evaluation regions.
+\end{itemize}
+
+\paragraph{Mathematical formulation.}
+
+For each predicted point $p_i$, determine the closest
+ground-truth point:
+
+\begin{equation}
+g_i^*=
+\arg\min_{g_j\in G}
+\norm{p_i-g_j}_2.
+\end{equation}
+
+The corresponding nearest-neighbor distance is
+
+\begin{equation}
+d_i^{P\rightarrow G}
+=
+\norm{p_i-g_i^*}_2.
+\end{equation}
+
+The reconstruction accuracy is defined as
+
+\begin{equation}
+\boxed{
+\operatorname{Acc}(P,G)
+=
+\frac{1}{N}
+\sum_{i=1}^{N}
+\min_{g_j\in G}
+\norm{p_i-g_j}_2
+}
+\label{eq:accuracy}
+\end{equation}
+
+Here, $N$ denotes the number of evaluated predicted
+points after the prescribed filtering.
+
+\paragraph{Computation procedure.}
+
+\begin{enumerate}
+    \item Load the predicted point cloud.
+    \item Load the ground-truth point cloud.
+    \item Align both point clouds according to the
+          evaluation protocol.
+    \item Apply benchmark-specific sampling and masks.
+    \item Construct a KD-tree from the reference cloud.
+    \item Query the nearest reference point for each
+          evaluated predicted point.
+    \item Calculate the Euclidean distances.
+    \item Average the retained distances.
+\end{enumerate}
+
+\paragraph{Numerical example.}
+
+Suppose five predicted points produce nearest-neighbor
+distances of
+
+\begin{equation}
+\mathcal{D}_{P\rightarrow G}
+=
+\{1,2,3,2,1\}\;\mathrm{mm}.
+\end{equation}
+
+Then
+
+\begin{equation}
+\operatorname{Acc}
+=
+\frac{1+2+3+2+1}{5}
+=
+1.8\;\mathrm{mm}.
+\end{equation}
+
+\paragraph{Unit.}
+Millimeters (mm) in the original DTU benchmark.
+
+\paragraph{Range.}
+
+\begin{equation}
+\operatorname{Acc}\in[0,\infty).
+\end{equation}
+
+\paragraph{Optimization direction.}
+Lower is better.
+
+\paragraph{Ideal value.}
+
+\begin{equation}
+\operatorname{Acc}=0.
+\end{equation}
+
+\paragraph{Interpretation.}
+
+An accuracy error of $2.677$ mm means that the evaluated
+reconstructed points lie, on average, $2.677$ mm from
+their nearest reference points.
+
+\paragraph{Limitation.}
+
+Accuracy does not directly penalize missing geometry.
+
+For example, if only the front surface of an object
+is reconstructed, but every reconstructed point lies
+correctly on that surface, the reconstruction may
+achieve a low accuracy error despite being incomplete.
+
+% ---------------------------------------------------------
+\subsection{Completeness}
+% ---------------------------------------------------------
+
+\paragraph{Metric name.}
+Completeness (Comp).
+
+\paragraph{Objective.}
+
+Completeness measures how well the reconstructed point
+cloud covers the ground-truth geometry.
+
+It evaluates whether the model successfully reconstructs
+the reference surfaces.
+
+The metric penalizes:
+
+\begin{itemize}
+    \item Missing surfaces.
+    \item Holes in reconstructed geometry.
+    \item Incomplete object structures.
+    \item Insufficient reconstruction coverage.
+\end{itemize}
+
+\paragraph{Required ground-truth data.}
+
+\begin{itemize}
+    \item Ground-truth point cloud $G$.
+    \item Benchmark-specific evaluation regions,
+          when applicable.
+\end{itemize}
+
+\paragraph{Required prediction.}
+
+\begin{itemize}
+    \item Reconstructed point cloud $P$.
+\end{itemize}
+
+\paragraph{Mathematical formulation.}
+
+For each ground-truth point $g_j$, determine the
+nearest predicted point:
+
+\begin{equation}
+p_j^*=
+\arg\min_{p_i\in P}
+\norm{g_j-p_i}_2.
+\end{equation}
+
+The corresponding nearest-neighbor distance is
+
+\begin{equation}
+d_j^{G\rightarrow P}
+=
+\norm{g_j-p_j^*}_2.
+\end{equation}
+
+Completeness is defined as
+
+\begin{equation}
+\boxed{
+\operatorname{Comp}(P,G)
+=
+\frac{1}{M}
+\sum_{j=1}^{M}
+\min_{p_i\in P}
+\norm{g_j-p_i}_2
+}
+\label{eq:completeness}
+\end{equation}
+
+Here, $M$ denotes the number of evaluated reference
+points after the prescribed filtering.
+
+\paragraph{Computation procedure.}
+
+\begin{enumerate}
+    \item Align the reconstructed and reference clouds.
+    \item Apply the benchmark evaluation masks.
+    \item Construct a KD-tree from the predicted cloud.
+    \item For every evaluated reference point, query
+          the nearest predicted point.
+    \item Calculate the Euclidean distances.
+    \item Average the retained distances.
+\end{enumerate}
+
+\paragraph{Numerical example.}
+
+Suppose six reference points produce the following
+nearest-neighbor distances:
+
+\begin{equation}
+\mathcal{D}_{G\rightarrow P}
+=
+\{1,2,1,10,15,20\}\;\mathrm{mm}.
+\end{equation}
+
+Then
+
+\begin{equation}
+\operatorname{Comp}
+=
+\frac{1+2+1+10+15+20}{6}
+=
+8.167\;\mathrm{mm}.
+\end{equation}
+
+The large distances indicate that some reference
+regions are poorly covered by the reconstruction.
+
+\paragraph{Unit.}
+Millimeters (mm).
+
+\paragraph{Range.}
+
+\begin{equation}
+\operatorname{Comp}\in[0,\infty).
+\end{equation}
+
+\paragraph{Optimization direction.}
+Lower is better.
+
+\paragraph{Ideal value.}
+
+\begin{equation}
+\operatorname{Comp}=0.
+\end{equation}
+
+\paragraph{Interpretation.}
+
+A completeness error of $0.805$ mm means that the
+evaluated reference points lie, on average, $0.805$ mm
+from their nearest reconstructed points.
+
+\paragraph{Limitation.}
+
+Completeness alone does not sufficiently penalize
+incorrect additional geometry.
+
+A reconstruction may cover the entire reference
+surface while also containing many erroneous
+or floating points.
+
+% ---------------------------------------------------------
+\subsection{Overall Reconstruction Error}
+% ---------------------------------------------------------
+
+\paragraph{Metric name.}
+Overall Error.
+
+\paragraph{Objective.}
+
+Overall Error combines reconstruction accuracy and
+completeness into a single scalar measurement.
+
+It balances the correctness of reconstructed points
+with the coverage of reference geometry.
+
+\paragraph{Required data.}
+
+\begin{itemize}
+    \item Reconstruction accuracy.
+    \item Reconstruction completeness.
+\end{itemize}
+
+\paragraph{Mathematical formulation.}
+
+\begin{equation}
+\boxed{
+E_{\mathrm{overall}}
+=
+\frac{
+\operatorname{Acc}(P,G)
++
+\operatorname{Comp}(P,G)
+}{2}
+}
+\label{eq:overall}
+\end{equation}
+
+Equivalently,
+
+\begin{equation}
+E_{\mathrm{overall}}
+=
+\frac{1}{2}
+\left[
+\frac{1}{N}
+\sum_{i=1}^{N}
+d(p_i,G)
++
+\frac{1}{M}
+\sum_{j=1}^{M}
+d(g_j,P)
+\right].
+\end{equation}
+
+\paragraph{Computation procedure.}
+
+\begin{enumerate}
+    \item Calculate reconstruction accuracy.
+    \item Calculate reconstruction completeness.
+    \item Calculate the arithmetic mean of both errors.
+\end{enumerate}
+
+\paragraph{Unit.}
+Millimeters (mm).
+
+\paragraph{Optimization direction.}
+Lower is better.
+
+\paragraph{Ideal value.}
+
+\begin{equation}
+E_{\mathrm{overall}}=0.
+\end{equation}
+
+\paragraph{Numerical example.}
+
+Using the DUSt3R 512 reconstruction results:
+
+\begin{align}
+\operatorname{Acc}
+&=2.677\;\mathrm{mm},
+\\
+\operatorname{Comp}
+&=0.805\;\mathrm{mm},
+\\
+E_{\mathrm{overall}}
+&=
+\frac{2.677+0.805}{2}
+\\
+&=1.741\;\mathrm{mm}.
+\end{align}
+
+\paragraph{Limitation.}
+
+Different reconstruction failure modes may produce
+the same overall error.
+
+Therefore, accuracy and completeness should also
+be reported individually.
+
+% ---------------------------------------------------------
+\subsection{Accuracy and Completeness Comparison}
+% ---------------------------------------------------------
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{
+    p{0.40\textwidth}
+    p{0.22\textwidth}
+    p{0.22\textwidth}
+}
+\toprule
+\textbf{Reconstruction Condition}
+&
+\textbf{Accuracy Error}
+&
+\textbf{Completeness Error}
+\\
+\midrule
+
+Correct but incomplete geometry
+&
+Low
+&
+High
+\\
+
+Complete geometry with floating points
+&
+High
+&
+Low
+\\
+
+Distorted and incomplete geometry
+&
+High
+&
+High
+\\
+
+Correct and complete geometry
+&
+Low
+&
+Low
+\\
+
+\bottomrule
+\end{tabular}
+\caption{Interpretation of reconstruction error patterns.}
+\end{table}
+
+% ---------------------------------------------------------
+\subsection{Reconstruction Evaluation Algorithm}
+% ---------------------------------------------------------
+
+\begin{algorithm}[htbp]
+\caption{Three-Dimensional Reconstruction Evaluation}
+\begin{algorithmic}[1]
+
+\Require Predicted point cloud $P$,
+ground-truth point cloud $G$
+
+\Ensure Accuracy, Completeness, Overall Error
+
+\State Validate point cloud coordinates
+
+\State Apply the specified geometric alignment
+
+\State Apply DTU-specific sampling and filtering
+
+\State Construct reference KD-tree $\mathcal{K}_G$
+
+\State Construct prediction KD-tree $\mathcal{K}_P$
+
+\For{each evaluated predicted point $p_i$}
+
+    \State $a_i\gets
+    \Call{NearestDistance}{p_i,\mathcal{K}_G}$
+
+\EndFor
+
+\For{each evaluated reference point $g_j$}
+
+    \State $b_j\gets
+    \Call{NearestDistance}{g_j,\mathcal{K}_P}$
+
+\EndFor
+
+\State Apply benchmark-specific distance filtering
+
+\State $\mathrm{Acc}\gets\Call{Mean}{a}$
+
+\State $\mathrm{Comp}\gets\Call{Mean}{b}$
+
+\State $\mathrm{Overall}\gets
+(\mathrm{Acc}+\mathrm{Comp})/2$
+
+\State \Return $\mathrm{Acc},
+\mathrm{Comp},\mathrm{Overall}$
+
+\end{algorithmic}
+\end{algorithm}
+
+The DTU benchmark uses additional observation masks,
+sampling procedures, and distance filtering.
+
+The algorithm above describes the underlying metric
+computation. Exact benchmark reproduction requires
+the original DTU evaluation procedure.
+
+% ---------------------------------------------------------
+\subsection{Original DUSt3R Reconstruction Results}
+% ---------------------------------------------------------
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{lcccc}
+\toprule
+\textbf{Method}
+&
+\textbf{GT Cams}
+&
+\textbf{Acc.}
+&
+\textbf{Comp.}
+&
+\textbf{Overall}
+\\
+&
+&
+$\downarrow$
+&
+$\downarrow$
+&
+$\downarrow$
+\\
+\midrule
+
+Camp          & Yes & 0.835 & 0.554 & 0.695\\
+Furu          & Yes & 0.613 & 0.941 & 0.777\\
+Tola          & Yes & 0.342 & 1.190 & 0.766\\
+Gipuma        & Yes & 0.283 & 0.873 & 0.578\\
+\midrule
+MVSNet        & Yes & 0.396 & 0.527 & 0.462\\
+CVP-MVSNet    & Yes & 0.296 & 0.406 & 0.351\\
+UCS-Net       & Yes & 0.338 & 0.349 & 0.344\\
+CER-MVS       & Yes & 0.359 & 0.305 & 0.332\\
+CIDER         & Yes & 0.417 & 0.437 & 0.427\\
+CasMVSNet     & Yes & 0.325 & 0.385 & 0.355\\
+PatchmatchNet & Yes & 0.427 & 0.277 & 0.352\\
+GeoMVSNet     & Yes & 0.331 & 0.259 & 0.295\\
+\midrule
+DUSt3R 512
+& No
+& 2.677
+& 0.805
+& 1.741
+\\
+
+\bottomrule
+\end{tabular}
+\caption{Three-dimensional reconstruction results on DTU,
+reproduced from Table 4 of the original DUSt3R paper.
+All error values are expressed in millimeters.}
+\label{tab:dtu_results}
+\end{table}
+
+DUSt3R is evaluated in a zero-shot setting without
+task-specific fine-tuning on the DTU training set.
+
+Compared with specialized multi-view stereo methods,
+DUSt3R produces larger reconstruction errors.
+
+However, unlike the compared methods, DUSt3R does not
+require known camera parameters as reconstruction inputs.
+
+% =========================================================
+\section{Depth Estimation Metrics}
+% =========================================================
+
+\subsection{Problem Definition}
+
+Depth estimation evaluation measures the discrepancy
+between predicted depth values and the corresponding
+ground-truth depth values.
+
+Let
+
+\begin{align}
+D&\in\R^{H\times W},
+\\
+\hat{D}&\in\R^{H\times W},
+\end{align}
+
+denote the ground-truth and predicted depth maps.
+
+Let $\Omega$ denote the valid evaluation pixels and
+
+\begin{equation}
+N_d=|\Omega|.
+\end{equation}
+
+For each pixel $p\in\Omega$, define
+
+\begin{align}
+d_p&=D(p),
+\\
+\hat{d}_p&=\hat{D}(p).
+\end{align}
+
+For an evaluation requiring scale alignment, $\hat{d}_p$
+denotes the aligned predicted depth.
+
+The original DUSt3R paper reports:
+
+\begin{itemize}
+    \item Absolute Relative Error.
+    \item Threshold Accuracy with threshold $1.25$.
+    \item Inlier Ratio with threshold $1.03$.
+\end{itemize}
+
+% ---------------------------------------------------------
+\subsection{Absolute Relative Error}
+% ---------------------------------------------------------
+
+\paragraph{Metric name.}
+Absolute Relative Error (AbsRel or Rel).
+
+\paragraph{Objective.}
+
+Absolute Relative Error measures the average absolute
+depth estimation error relative to the magnitude of
+the corresponding ground-truth depth.
+
+Unlike an absolute distance error, AbsRel normalizes
+each error by the reference depth.
+
+Consequently, an error close to the camera has greater
+relative importance than an equal absolute error at
+a larger distance.
+
+\paragraph{Required ground-truth data.}
+
+\begin{itemize}
+    \item Ground-truth depth map $D$.
+    \item Ground-truth valid pixel mask $M$.
+\end{itemize}
+
+\paragraph{Required prediction.}
+
+\begin{itemize}
+    \item Predicted depth map $\hat{D}$.
+\end{itemize}
+
+\paragraph{Preconditions.}
+
+\begin{itemize}
+    \item Matching pixel coordinates.
+    \item Compatible image resolution and cropping.
+    \item Positive ground-truth depth values.
+    \item Finite depth values.
+    \item Consistent depth representation.
+    \item Required depth scale alignment.
+\end{itemize}
+
+\paragraph{Mathematical formulation.}
+
+For each valid pixel,
+
+\begin{equation}
+e_p^{\mathrm{rel}}
+=
+\frac{\abs{\hat{d}_p-d_p}}{d_p}.
+\end{equation}
+
+The Absolute Relative Error is
+
+\begin{equation}
+\boxed{
+\operatorname{AbsRel}
+=
+\frac{1}{N_d}
+\sum_{p\in\Omega}
+\frac{\abs{\hat{d}_p-d_p}}{d_p}
+}
+\label{eq:absrel}
+\end{equation}
+
+To express the result as a percentage,
+
+\begin{equation}
+\operatorname{AbsRel}_{\%}
+=
+100\operatorname{AbsRel}.
+\end{equation}
+
+\paragraph{Computation procedure.}
+
+\begin{enumerate}
+    \item Load predicted and ground-truth depth maps.
+    \item Establish corresponding pixel coordinates.
+    \item Apply the ground-truth valid pixel mask.
+    \item Validate depth values.
+    \item Apply the required scale alignment.
+    \item Calculate the absolute per-pixel differences.
+    \item Divide each difference by its reference depth.
+    \item Calculate the arithmetic mean.
+    \item Multiply by $100$ for percentage reporting.
+\end{enumerate}
+
+\paragraph{Numerical example.}
+
+Consider the ground-truth depth values
+
+\begin{equation}
+D=[1,2,5,10]\;\mathrm{m}
+\end{equation}
+
+and the evaluated depth predictions
+
+\begin{equation}
+\hat{D}=[1.1,2.2,4.5,10.5]\;\mathrm{m}.
+\end{equation}
+
+The relative errors are
+
+\begin{align}
+e_1&=\frac{|1.1-1|}{1}=0.10,
+\\
+e_2&=\frac{|2.2-2|}{2}=0.10,
+\\
+e_3&=\frac{|4.5-5|}{5}=0.10,
+\\
+e_4&=\frac{|10.5-10|}{10}=0.05.
+\end{align}
+
+Therefore,
+
+\begin{equation}
+\operatorname{AbsRel}
+=
+\frac{0.10+0.10+0.10+0.05}{4}
+=
+0.0875.
+\end{equation}
+
+Expressed as a percentage,
+
+\begin{equation}
+\boxed{
+\operatorname{AbsRel}=8.75\%.
+}
+\end{equation}
+
+\paragraph{Unit.}
+Dimensionless, reported as a percentage.
+
+\paragraph{Range.}
+
+\begin{equation}
+\operatorname{AbsRel}\in[0,\infty).
+\end{equation}
+
+AbsRel is not bounded above by $100\%$.
+
+\paragraph{Optimization direction.}
+Lower is better.
+
+\paragraph{Ideal value.}
+
+\begin{equation}
+\operatorname{AbsRel}=0.
+\end{equation}
+
+\paragraph{Interpretation.}
+
+An AbsRel of $6.50\%$ indicates an average absolute
+relative depth error of $6.50\%$ over the evaluated
+pixels and the prescribed aggregation protocol.
+
+\paragraph{Limitations.}
+
+\begin{itemize}
+    \item Sensitive to very small reference depths.
+    \item Requires valid pixel-level correspondence.
+    \item Does not directly evaluate lateral 3D
+          geometry errors.
+    \item Scale-aligned AbsRel does not measure
+          independent metric-scale recovery.
+\end{itemize}
+
+% ---------------------------------------------------------
+\subsection{Threshold Accuracy}
+% ---------------------------------------------------------
+
+\paragraph{Metric name.}
+Prediction Threshold Accuracy ($\delta_{1.25}$).
+
+\paragraph{Objective.}
+
+Threshold Accuracy measures the proportion of predicted
+depth values that fall within a predefined multiplicative
+tolerance of the ground-truth depth.
+
+The original DUSt3R monocular depth evaluation uses
+a threshold of $1.25$.
+
+\paragraph{Required ground-truth data.}
+
+\begin{itemize}
+    \item Ground-truth depth map.
+    \item Ground-truth valid pixel mask.
+\end{itemize}
+
+\paragraph{Required prediction.}
+
+\begin{itemize}
+    \item Predicted depth map.
+\end{itemize}
+
+\paragraph{Mathematical formulation.}
+
+For each valid pixel, define the multiplicative
+depth discrepancy:
+
+\begin{equation}
+r_p=
+\max
+\left(
+\frac{\hat{d}_p}{d_p},
+\frac{d_p}{\hat{d}_p}
+\right).
+\end{equation}
+
+The prediction is considered an inlier if
+
+\begin{equation}
+r_p<1.25.
+\end{equation}
+
+The Threshold Accuracy is therefore
+
+\begin{equation}
+\boxed{
+\delta_{1.25}
+=
+\frac{1}{N_d}
+\sum_{p\in\Omega}
+\ind
+\left[
+\max
+\left(
+\frac{\hat{d}_p}{d_p},
+\frac{d_p}{\hat{d}_p}
+\right)
+<1.25
+\right]
+}
+\label{eq:delta}
+\end{equation}
+
+The percentage representation is
+
+\begin{equation}
+\delta_{1.25}^{\%}
+=
+100\delta_{1.25}.
+\end{equation}
+
+\paragraph{Accepted prediction interval.}
+
+The condition
+
+\begin{equation}
+\max
+\left(
+\frac{\hat{d}_p}{d_p},
+\frac{d_p}{\hat{d}_p}
+\right)
+<1.25
+\end{equation}
+
+is equivalent to
+
+\begin{equation}
+\frac{1}{1.25}
+<
+\frac{\hat{d}_p}{d_p}
+<
+1.25.
+\end{equation}
+
+Therefore,
+
+\begin{equation}
+\boxed{
+0.8d_p
+<
+\hat{d}_p
+<
+1.25d_p
+}
+\end{equation}
+
+The metric accepts predictions that underestimate
+the reference depth by less than $20\%$ or overestimate
+it by less than $25\%$.
+
+\paragraph{Computation procedure.}
+
+\begin{enumerate}
+    \item Select valid corresponding depth pixels.
+    \item Apply the specified depth preprocessing.
+    \item Calculate $\hat{d}_p/d_p$.
+    \item Calculate $d_p/\hat{d}_p$.
+    \item Retain the maximum of the two ratios.
+    \item Determine whether the maximum is below $1.25$.
+    \item Divide the number of successful predictions
+          by the number of evaluated pixels.
+\end{enumerate}
+
+\paragraph{Numerical example.}
+
+Suppose the ground-truth depth is $10$ m.
+
+The accepted prediction interval is
+
+\begin{equation}
+8<\hat{d}<12.5.
+\end{equation}
+
+\begin{table}[htbp]
+\centering
+\begin{tabular}{cccc}
+\toprule
+\textbf{GT}
+&
+\textbf{Prediction}
+&
+\textbf{Maximum Ratio}
+&
+\textbf{Result}
+\\
+\midrule
+
+10 & 7.5  & 1.333 & Fail\\
+10 & 8.5  & 1.176 & Pass\\
+10 & 10.0 & 1.000 & Pass\\
+10 & 12.0 & 1.200 & Pass\\
+10 & 13.0 & 1.300 & Fail\\
+
+\bottomrule
+\end{tabular}
+\caption{Example of threshold accuracy computation.}
+\end{table}
+
+Three of the five predictions satisfy the threshold.
+
+Consequently,
+
+\begin{equation}
+\delta_{1.25}
+=
+\frac{3}{5}
+=
+0.6
+=
+60\%.
+\end{equation}
+
+\paragraph{Range.}
+
+\begin{equation}
+\delta_{1.25}\in[0,1].
+\end{equation}
+
+The reported percentage lies within $[0,100]\%$.
+
+\paragraph{Optimization direction.}
+Higher is better.
+
+\paragraph{Ideal value.}
+
+\begin{equation}
+\delta_{1.25}=1=100\%.
+\end{equation}
+
+\paragraph{Interpretation.}
+
+A threshold accuracy of $94.09\%$ indicates that
+$94.09\%$ of evaluated predictions satisfy the specified
+multiplicative tolerance.
+
+\paragraph{Limitation.}
+
+Threshold Accuracy treats every accepted prediction
+equally.
+
+A nearly perfect prediction and a prediction close
+to the threshold contribute the same value to the
+metric.
+
+% ---------------------------------------------------------
+\subsection{Inlier Ratio}
+% ---------------------------------------------------------
+
+\paragraph{Metric name.}
+Inlier Ratio ($\tau_{1.03}$).
+
+\paragraph{Objective.}
+
+The Inlier Ratio measures the fraction of predicted
+depth values that satisfy a strict multiplicative
+depth error tolerance.
+
+The DUSt3R multi-view depth evaluation follows the
+Robust Multi-View Depth Benchmark \cite{robustmvd}
+and uses a threshold of $1.03$.
+
+This threshold is substantially stricter than the
+$1.25$ threshold used in monocular depth evaluation.
+
+\paragraph{Required ground-truth data.}
+
+\begin{itemize}
+    \item Ground-truth depth map.
+    \item Ground-truth valid pixel mask.
+\end{itemize}
+
+\paragraph{Required prediction.}
+
+\begin{itemize}
+    \item Predicted depth map.
+\end{itemize}
+
+\paragraph{Additional requirements.}
+
+\begin{itemize}
+    \item Median depth scale alignment.
+    \item Corresponding valid image pixels.
+    \item Positive predicted and reference depth values.
+\end{itemize}
+
+\paragraph{Mathematical formulation.}
+
+A ratio-based expression for the reported threshold is
+
+\begin{equation}
+\boxed{
+\tau_{1.03}
+=
+\frac{1}{N_d}
+\sum_{p\in\Omega}
+\ind
+\left[
+\max
+\left(
+\frac{\hat{d}_p}{d_p},
+\frac{d_p}{\hat{d}_p}
+\right)
+<1.03
+\right]
+}
+\label{eq:inlier}
+\end{equation}
+
+For exact reproduction, the threshold comparison,
+validity masks, and aggregation must follow the
+RobustMVD reference implementation.
+
+\paragraph{Accepted prediction interval.}
+
+The threshold condition is equivalent to
+
+\begin{equation}
+\boxed{
+\frac{d_p}{1.03}
+<
+\hat{d}_p
+<
+1.03d_p
+}
+\end{equation}
+
+Since
+
+\begin{equation}
+\frac{1}{1.03}\approx0.970874,
+\end{equation}
+
+the accepted interval is approximately
+
+\begin{equation}
+0.970874d_p
+<
+\hat{d}_p
+<
+1.03d_p.
+\end{equation}
+
+Thus, the accepted underestimation is less than
+approximately $2.91\%$, while the accepted overestimation
+is less than $3\%$.
+
+\paragraph{Computation procedure.}
+
+\begin{enumerate}
+    \item Select valid depth pixels.
+    \item Compute the median scale alignment factor.
+    \item Rescale the predicted depth map.
+    \item Calculate the multiplicative depth ratio
+          for each valid pixel.
+    \item Identify predictions satisfying the
+          $1.03$ threshold.
+    \item Divide the number of inliers by the
+          number of evaluated pixels.
+\end{enumerate}
+
+\paragraph{Numerical example.}
+
+For a ground-truth depth of $10$ m, the accepted
+prediction interval is
+
+\begin{equation}
+9.70874<\hat{d}<10.3.
+\end{equation}
+
+\begin{table}[htbp]
+\centering
+\begin{tabular}{cccc}
+\toprule
+\textbf{GT}
+&
+\textbf{Prediction}
+&
+\textbf{Maximum Ratio}
+&
+\textbf{Result}
+\\
+\midrule
+
+10 & 9.5  & 1.0526 & Fail\\
+10 & 9.8  & 1.0204 & Pass\\
+10 & 10.0 & 1.0000 & Pass\\
+10 & 10.2 & 1.0200 & Pass\\
+10 & 10.5 & 1.0500 & Fail\\
+
+\bottomrule
+\end{tabular}
+\caption{Example of inlier ratio computation.}
+\end{table}
+
+The resulting Inlier Ratio is
+
+\begin{equation}
+\tau_{1.03}
+=
+\frac{3}{5}
+=
+60\%.
+\end{equation}
+
+\paragraph{Range.}
+
+\begin{equation}
+\tau_{1.03}\in[0,1].
+\end{equation}
+
+\paragraph{Optimization direction.}
+Higher is better.
+
+\paragraph{Ideal value.}
+
+\begin{equation}
+\tau_{1.03}=1=100\%.
+\end{equation}
+
+\paragraph{Interpretation.}
+
+An Inlier Ratio of $64.52\%$ means that the reported
+proportion of depth predictions satisfying the strict
+multiplicative threshold is $64.52\%$, under the
+prescribed benchmark aggregation.
+
+\paragraph{Limitations.}
+
+\begin{itemize}
+    \item Sensitive to small depth prediction errors.
+    \item Sensitive to ground-truth sensor noise.
+    \item Sensitive to depth map misregistration.
+    \item Does not independently evaluate lateral
+          three-dimensional geometry.
+\end{itemize}
+
+% ---------------------------------------------------------
+\subsection{Comparison of Depth Evaluation Metrics}
+% ---------------------------------------------------------
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{
+    p{0.23\textwidth}
+    p{0.29\textwidth}
+    p{0.35\textwidth}
+}
+\toprule
+\textbf{Metric}
+&
+\textbf{Measurement}
+&
+\textbf{Interpretation}
+\\
+\midrule
+
+AbsRel
+&
+Average normalized error
+&
+Measures the magnitude of depth deviations.
+\\
+
+$\delta_{1.25}$
+&
+Fraction satisfying ratio threshold $1.25$
+&
+Measures general depth prediction correctness.
+\\
+
+$\tau_{1.03}$
+&
+Fraction satisfying ratio threshold $1.03$
+&
+Measures high-precision depth correctness.
+\\
+
+\bottomrule
+\end{tabular}
+\caption{Comparison of the original DUSt3R depth metrics.}
+\end{table}
+
+% ---------------------------------------------------------
+\subsection{Depth Evaluation Algorithm}
+% ---------------------------------------------------------
+
+\begin{algorithm}[htbp]
+\caption{Depth Map Evaluation}
+\begin{algorithmic}[1]
+
+\Require Predicted depth map $\hat{D}$,
+ground-truth depth map $D$,
+valid pixel mask $M$
+
+\Ensure AbsRel, Threshold Accuracy, Inlier Ratio
+
+\State Establish corresponding depth pixel coordinates
+
+\State $\Omega\gets
+\{p\mid M(p)=1,\ D(p)>0,\ D(p)\text{ finite}\}$
+
+\State Validate prediction values on $\Omega$
+
+\If{Benchmark requires median scale alignment}
+
+    \State $s\gets
+    \frac{
+    \operatorname{median}(D_\Omega)
+    }{
+    \operatorname{median}(\hat{D}_\Omega)
+    }$
+
+    \State $\hat{D}\gets s\hat{D}$
+
+\EndIf
+
+\State $E\gets
+|\hat{D}_\Omega-D_\Omega|$
+
+\State $\mathrm{AbsRel}\gets
+\Call{Mean}{E/D_\Omega}$
+
+\State $r\gets
+\max
+\left(
+\hat{D}_\Omega/D_\Omega,
+D_\Omega/\hat{D}_\Omega
+\right)$
+
+\State $\delta_{1.25}\gets
+\Call{Mean}{\ind[r<1.25]}$
+
+\State $\tau_{1.03}\gets
+\Call{Mean}{\ind[r<1.03]}$
+
+\State \Return
+$100\mathrm{AbsRel},
+100\delta_{1.25},
+100\tau_{1.03}$
+
+\end{algorithmic}
+\end{algorithm}
+
+The monocular depth evaluation reports AbsRel and
+$\delta_{1.25}$.
+
+The multi-view depth evaluation reports AbsRel and
+$\tau_{1.03}$.
+
+Invalid predictions and empty evaluation masks must
+be handled according to the selected benchmark protocol,
+rather than silently removing difficult predictions.
+
+% =========================================================
+\section{Monocular Depth Estimation Benchmark}
+% =========================================================
+
+\subsection{Evaluation Procedure}
+
+For monocular depth estimation, DUSt3R receives the
+same RGB image as both network inputs:
+
+\begin{equation}
+(\hat{X}^{1,1},\hat{X}^{2,1})
+=
+\mathcal{F}(I,I).
+\end{equation}
+
+The depth map is extracted from the Z-coordinate
+of the predicted pointmap:
+
+\begin{equation}
+\hat{D}(u,v)
+=
+\hat{X}^{1,1}(u,v,2).
+\end{equation}
+
+The predicted depth map is evaluated using the
+ground-truth depth data and the corresponding
+benchmark protocol.
+
+\subsection{Evaluation Datasets}
+
+\begin{table}[htbp]
+\centering
+\begin{tabular}{lll}
+\toprule
+\textbf{Dataset}
+&
+\textbf{Environment}
+&
+\textbf{Evaluation Data}
+\\
+\midrule
+
+DDAD  & Outdoor & RGB and reference depth\\
+KITTI & Outdoor & RGB and reference depth\\
+BONN  & Indoor  & RGB and reference depth\\
+NYUv2 & Indoor  & RGB and reference depth\\
+TUM   & Indoor  & RGB and reference depth\\
+
+\bottomrule
+\end{tabular}
+\caption{Monocular depth evaluation datasets.}
+\end{table}
+
+\subsection{Original DUSt3R Results}
+
+\begin{table}[htbp]
+\centering
+\begin{tabular}{lcc}
+\toprule
+\textbf{Dataset}
+&
+\textbf{AbsRel} $\downarrow$
+&
+$\boldsymbol{\delta_{1.25}}\uparrow$
+\\
+\midrule
+
+DDAD  & 13.88 & 81.17\\
+KITTI & 10.74 & 86.60\\
+BONN  & 8.08  & 93.56\\
+NYUv2 & 6.50  & 94.09\\
+TUM   & 14.17 & 79.89\\
+
+\bottomrule
+\end{tabular}
+\caption{DUSt3R 512 monocular depth results from Table 2
+of the original paper. All values are percentages.}
+\label{tab:mono_results}
+\end{table}
+
+DUSt3R is evaluated without task-specific fine-tuning
+on these monocular depth benchmarks.
+
+% =========================================================
+\section{Multi-View Depth Estimation Benchmark}
+% =========================================================
+
+\subsection{Evaluation Procedure}
+
+For multi-view depth estimation, DUSt3R receives
+multiple images of the same scene.
+
+When multiple depth predictions are available for the
+same reference image, the original paper describes
+rescaling the predictions to a common scale and
+aggregating them using confidence-weighted averaging.
+
+A mathematical representation of this aggregation is
+
+\begin{equation}
+\hat{D}_{\mathrm{agg}}(p)
+=
+\frac{
+\sum_{k=1}^{L}
+C_k(p)s_k\hat{D}_k(p)
+}{
+\sum_{k=1}^{L}C_k(p)
+},
+\end{equation}
+
+where
+
+\begin{itemize}
+    \item $L$ is the number of depth predictions.
+    \item $\hat{D}_k(p)$ is the $k$-th depth prediction.
+    \item $C_k(p)$ is its predicted confidence.
+    \item $s_k$ aligns the prediction to a common scale.
+\end{itemize}
+
+This expression describes confidence-weighted averaging
+when all participating predictions are valid at pixel $p$.
+
+The aggregated prediction is then evaluated using the
+median depth alignment protocol.
+
+\subsection{Evaluation Datasets}
+
+\begin{table}[htbp]
+\centering
+\begin{tabular}{lll}
+\toprule
+\textbf{Dataset}
+&
+\textbf{Environment}
+&
+\textbf{Evaluation Data}
+\\
+\midrule
+
+KITTI
+& Outdoor driving
+& Reference depth
+\\
+
+ScanNet
+& Indoor scenes
+& Reference depth
+\\
+
+ETH3D
+& Indoor/outdoor scenes
+& Reference depth
+\\
+
+DTU
+& Controlled scenes
+& Reference depth
+\\
+
+Tanks and Temples
+& Real-world scenes
+& Reference depth
+\\
+
+\bottomrule
+\end{tabular}
+\caption{Multi-view depth evaluation datasets.}
+\end{table}
+
+\subsection{Original DUSt3R Results}
+
+\begin{table}[htbp]
+\centering
+\begin{tabular}{lcc}
+\toprule
+\textbf{Dataset}
+&
+\textbf{AbsRel} $\downarrow$
+&
+$\boldsymbol{\tau_{1.03}}\uparrow$
+\\
+\midrule
+
+KITTI             & 9.11 & 39.49\\
+ScanNet           & (4.93) & (60.20)\\
+ETH3D             & 2.91 & 76.91\\
+DTU               & 3.52 & 69.33\\
+Tanks and Temples & 3.17 & 76.68\\
+
+\midrule
+
+Reported Average  & 4.73 & 64.52\\
+
+\bottomrule
+\end{tabular}
+\caption{DUSt3R 512 multi-view depth results from Table 3
+of the original paper. All values are percentages.
+Parentheses indicate a domain represented in training.}
+\label{tab:multiview_results}
+\end{table}
+
+The paper reports an average evaluation runtime of
+
+\begin{equation}
+T_{\mathrm{avg}}=0.13\;\mathrm{s}.
+\end{equation}
+
+The published average values are reproduced directly
+from Table 3 rather than recalculated from rounded
+per-dataset entries.
+
+% =========================================================
+\section{Relative Camera Pose Estimation Metrics}
+% =========================================================
+
+\subsection{Problem Definition}
+
+Relative camera pose estimation evaluates the geometric
+relationship between two camera viewpoints.
+
+Given multiple RGB images of a scene, the objective
+is to estimate relative camera rotations and
+translation directions.
+
+The original DUSt3R paper evaluates relative camera
+poses using:
+
+\begin{itemize}
+    \item Relative Rotation Accuracy (RRA@15).
+    \item Relative Translation Accuracy (RTA@15).
+    \item Mean Average Accuracy (mAA@30).
+\end{itemize}
+
+The evaluation follows the PoseDiffusion benchmark
+protocol \cite{posediffusion}.
+
+% ---------------------------------------------------------
+\subsection{Relative Camera Transformation}
+% ---------------------------------------------------------
+
+Given two camera-to-world transformations,
+
+\begin{equation}
+T_i=
+\begin{bmatrix}
+R_i&t_i\\
+0&1
+\end{bmatrix},
+\end{equation}
+
+and
+
+\begin{equation}
+T_j=
+\begin{bmatrix}
+R_j&t_j\\
+0&1
+\end{bmatrix},
+\end{equation}
+
+the relative transformation mapping coordinates
+from camera $j$ into camera $i$ is
+
+\begin{equation}
+\boxed{
+T_{ij}=T_i^{-1}T_j
+}
+\end{equation}
+
+Expanding the transformation gives
+
+\begin{equation}
+T_{ij}
+=
+\begin{bmatrix}
+R_i^\top R_j
+&
+R_i^\top(t_j-t_i)
+\\
+0&1
+\end{bmatrix}.
+\end{equation}
+
+Therefore, the ground-truth relative rotation is
+
+\begin{equation}
+\boxed{
+R_{ij}=R_i^\top R_j
+}
+\end{equation}
+
+and the relative translation is
+
+\begin{equation}
+\boxed{
+t_{ij}=R_i^\top(t_j-t_i)
+}
+\end{equation}
+
+Similarly, for the predicted camera poses,
+
+\begin{align}
+\hat{R}_{ij}
+&=
+\hat{R}_i^\top\hat{R}_j,
+\\
+\hat{t}_{ij}
+&=
+\hat{R}_i^\top(\hat{t}_j-\hat{t}_i).
+\end{align}
+
+Ground-truth and predicted transformations must use
+the same direction and coordinate convention.
+
+% ---------------------------------------------------------
+\subsection{Rotation Angular Error}
+% ---------------------------------------------------------
+
+Rotation angular error is the intermediate quantity
+required for computing Relative Rotation Accuracy.
+
+\paragraph{Objective.}
+
+Measure the angular discrepancy between the predicted
+relative rotation and the ground-truth relative rotation.
+
+Define the residual rotation matrix:
+
+\begin{equation}
+R_{\mathrm{err}}
+=
+\hat{R}_{ij}R_{ij}^{\top}.
+\end{equation}
+
+For a valid three-dimensional rotation matrix,
+
+\begin{equation}
+\operatorname{tr}(R_{\mathrm{err}})
+=
+1+2\cos(\phi),
+\end{equation}
+
+where $\phi$ is the residual rotation angle.
+
+Therefore,
+
+\begin{equation}
+\cos(\phi)
+=
+\frac{\operatorname{tr}(R_{\mathrm{err}})-1}{2}.
+\end{equation}
+
+The rotation angular error in degrees is
+
+\begin{equation}
+\boxed{
+e_R(i,j)
+=
+\frac{180}{\pi}
+\cos^{-1}
+\left(
+\clip
+\left(
+\frac{
+\operatorname{tr}
+(\hat{R}_{ij}R_{ij}^{\top})-1
+}{2},
+-1,1
+\right)
+\right)
+}
+\label{eq:rotation_error}
+\end{equation}
+
+The clipping operation prevents numerical rounding
+errors from producing invalid inverse cosine inputs.
+
+\paragraph{Required data.}
+
+\begin{itemize}
+    \item Ground-truth relative rotation $R_{ij}$.
+    \item Predicted relative rotation $\hat{R}_{ij}$.
+\end{itemize}
+
+\paragraph{Unit.}
+Degrees.
+
+\paragraph{Range.}
+
+\begin{equation}
+e_R\in[0,180].
+\end{equation}
+
+% ---------------------------------------------------------
+\subsection{Translation Angular Error}
+% ---------------------------------------------------------
+
+Translation angular error is the intermediate quantity
+required for computing Relative Translation Accuracy.
+
+\paragraph{Objective.}
+
+Measure the angular discrepancy between predicted
+and ground-truth relative translation directions.
+
+Normalize both translation vectors:
+
+\begin{align}
+u_{ij}
+&=
+\frac{t_{ij}}{\norm{t_{ij}}_2},
+\\
+\hat{u}_{ij}
+&=
+\frac{\hat{t}_{ij}}{\norm{\hat{t}_{ij}}_2}.
+\end{align}
+
+The ordinary directed-vector angular error is
+
+\begin{equation}
+\boxed{
+e_t(i,j)
+=
+\frac{180}{\pi}
+\cos^{-1}
+\left(
+\clip
+\left(
+\frac{
+\hat{t}_{ij}^{\top}t_{ij}
+}{
+\norm{\hat{t}_{ij}}_2
+\norm{t_{ij}}_2
+},
+-1,1
+\right)
+\right)
+}
+\label{eq:translation_error}
+\end{equation}
+
+\paragraph{Required data.}
+
+\begin{itemize}
+    \item Ground-truth relative translation $t_{ij}$.
+    \item Predicted relative translation $\hat{t}_{ij}$.
+\end{itemize}
+
+\paragraph{Precondition.}
+
+Both translation vectors must have nonzero magnitude.
+
+Pairs with negligible translation require a defined
+handling policy.
+
+\paragraph{Unit.}
+Degrees.
+
+\paragraph{Range.}
+
+\begin{equation}
+e_t\in[0,180].
+\end{equation}
+
+\paragraph{Scale invariance.}
+
+For a positive constant $s$,
+
+\begin{equation}
+\hat{t}_{ij}=st_{ij}
+\end{equation}
+
+implies
+
+\begin{equation}
+\frac{
+\hat{t}_{ij}^{\top}t_{ij}
+}{
+\norm{\hat{t}_{ij}}_2\norm{t_{ij}}_2
+}
+=1.
+\end{equation}
+
+Consequently,
+
+\begin{equation}
+e_t(i,j)=0.
+\end{equation}
+
+This demonstrates that translation angular error
+evaluates direction rather than translation magnitude.
+
+\paragraph{Benchmark convention.}
+
+Some relative pose evaluators resolve translation
+sign ambiguity by using
+
+\begin{equation}
+e_t^{\mathrm{sign}}
+=
+\min(e_t,180^\circ-e_t).
+\end{equation}
+
+The original DUSt3R paper refers to PoseDiffusion
+for its relative pose evaluation protocol.
+
+The precise translation convention and handling of
+degenerate pairs must follow that reference implementation
+when reproducing the published RTA and mAA values.
+
+% ---------------------------------------------------------
+\subsection{Relative Rotation Accuracy}
+% ---------------------------------------------------------
+
+\paragraph{Metric name.}
+Relative Rotation Accuracy (RRA@15).
+
+\paragraph{Objective.}
+
+RRA@15 measures the percentage of camera pairs whose
+relative rotation error is smaller than $15^\circ$.
+
+It evaluates whether the reconstructed camera orientations
+are geometrically consistent with the reference poses.
+
+\paragraph{Required ground-truth data.}
+
+\begin{itemize}
+    \item Ground-truth camera rotations or camera poses.
+    \item Corresponding camera pair identifiers.
+\end{itemize}
+
+\paragraph{Required prediction.}
+
+\begin{itemize}
+    \item Predicted relative rotations or camera poses.
+\end{itemize}
+
+\paragraph{Mathematical formulation.}
+
+Let $\mathcal{E}$ denote the set of evaluated
+camera pairs, with
+
+\begin{equation}
+N_p=|\mathcal{E}|.
+\end{equation}
+
+The general Relative Rotation Accuracy is
+
+\begin{equation}
+\operatorname{RRA}@\theta
+=
+\frac{100}{N_p}
+\sum_{(i,j)\in\mathcal{E}}
+\ind[e_R(i,j)<\theta].
+\end{equation}
+
+The original DUSt3R evaluation uses
+
+\begin{equation}
+\theta=15^\circ.
+\end{equation}
+
+Therefore,
+
+\begin{equation}
+\boxed{
+\operatorname{RRA}@15
+=
+\frac{100}{N_p}
+\sum_{(i,j)\in\mathcal{E}}
+\ind[e_R(i,j)<15^\circ]
+}
+\label{eq:rra}
+\end{equation}
+
+\paragraph{Computation procedure.}
+
+\begin{enumerate}
+    \item Load predicted and ground-truth camera poses.
+    \item Establish the evaluated camera pairs.
+    \item Calculate relative rotation matrices.
+    \item Calculate rotation angular errors.
+    \item Count the pairs with errors below $15^\circ$.
+    \item Divide by the number of evaluated pairs.
+    \item Multiply by $100$.
+\end{enumerate}
+
+\paragraph{Numerical example.}
+
+Suppose five camera pairs produce rotation errors
+
+\begin{equation}
+e_R=\{2,5,10,18,25\}^\circ.
+\end{equation}
+
+Three pairs satisfy the threshold.
+
+Therefore,
+
+\begin{equation}
+\operatorname{RRA}@15
+=
+\frac{3}{5}\times100
+=
+60\%.
+\end{equation}
+
+\paragraph{Range.}
+
+\begin{equation}
+\operatorname{RRA}@15\in[0,100]\%.
+\end{equation}
+
+\paragraph{Optimization direction.}
+Higher is better.
+
+\paragraph{Ideal value.}
+$100\%$.
+
+\paragraph{Interpretation.}
+
+An RRA@15 value of $96.2\%$ indicates that the
+reported proportion of relative camera rotations
+satisfying the $15^\circ$ threshold is $96.2\%$.
+
+\paragraph{Limitation.}
+
+RRA@15 does not distinguish between rotation
+errors of $0.1^\circ$ and $14.9^\circ$.
+
+Both predictions are considered successful.
+
+It also does not evaluate camera translation.
+
+% ---------------------------------------------------------
+\subsection{Relative Translation Accuracy}
+% ---------------------------------------------------------
+
+\paragraph{Metric name.}
+Relative Translation Accuracy (RTA@15).
+
+\paragraph{Objective.}
+
+RTA@15 measures the percentage of camera pairs whose
+relative translation angular error is smaller than
+$15^\circ$.
+
+It evaluates whether the reconstructed camera translation
+directions agree with the reference directions.
+
+\paragraph{Required ground-truth data.}
+
+\begin{itemize}
+    \item Ground-truth relative translation vectors,
+          or camera poses from which they are derived.
+    \item Corresponding camera pair identifiers.
+\end{itemize}
+
+\paragraph{Required prediction.}
+
+\begin{itemize}
+    \item Predicted relative translation vectors,
+          or estimated camera poses.
+\end{itemize}
+
+\paragraph{Mathematical formulation.}
+
+The general Relative Translation Accuracy is
+
+\begin{equation}
+\operatorname{RTA}@\theta
+=
+\frac{100}{N_p}
+\sum_{(i,j)\in\mathcal{E}}
+\ind[e_t(i,j)<\theta].
+\end{equation}
+
+For the $15^\circ$ threshold,
+
+\begin{equation}
+\boxed{
+\operatorname{RTA}@15
+=
+\frac{100}{N_p}
+\sum_{(i,j)\in\mathcal{E}}
+\ind[e_t(i,j)<15^\circ]
+}
+\label{eq:rta}
+\end{equation}
+
+The translation angular error must follow the
+reference benchmark convention.
+
+\paragraph{Computation procedure.}
+
+\begin{enumerate}
+    \item Load predicted and ground-truth camera poses.
+    \item Establish corresponding camera pairs.
+    \item Calculate the relative translation vectors.
+    \item Normalize the translation directions.
+    \item Calculate translation angular errors.
+    \item Count errors below $15^\circ$.
+    \item Divide by the number of evaluated pairs
+          and multiply by $100$.
+\end{enumerate}
+
+\paragraph{Numerical example.}
+
+Suppose five camera pairs produce translation errors
+
+\begin{equation}
+e_t=\{1,7,12,14,30\}^\circ.
+\end{equation}
+
+Four pairs satisfy the threshold.
+
+Therefore,
+
+\begin{equation}
+\operatorname{RTA}@15
+=
+\frac{4}{5}\times100
+=
+80\%.
+\end{equation}
+
+\paragraph{Range.}
+
+\begin{equation}
+\operatorname{RTA}@15\in[0,100]\%.
+\end{equation}
+
+\paragraph{Optimization direction.}
+Higher is better.
+
+\paragraph{Ideal value.}
+$100\%$.
+
+\paragraph{Limitation.}
+
+RTA@15 evaluates translation direction rather than
+physical translation magnitude.
+
+For example,
+
+\begin{equation}
+t=
+\begin{bmatrix}
+1\\0\\0
+\end{bmatrix},
+\qquad
+\hat{t}=
+\begin{bmatrix}
+10\\0\\0
+\end{bmatrix}
+\end{equation}
+
+produce zero angular translation error even though
+the predicted translation magnitude is ten times
+the reference magnitude.
+
+% ---------------------------------------------------------
+\subsection{Mean Average Accuracy}
+% ---------------------------------------------------------
+
+\paragraph{Metric name.}
+Mean Average Accuracy (mAA@30).
+
+\paragraph{Objective.}
+
+mAA@30 summarizes relative camera pose accuracy over
+a range of angular error thresholds up to $30^\circ$.
+
+Unlike RRA@15 and RTA@15, which measure performance
+at a single threshold, mAA considers the angular
+accuracy curve across multiple thresholds.
+
+The metric incorporates both relative rotation
+and translation accuracy.
+
+\paragraph{Required ground-truth data.}
+
+\begin{itemize}
+    \item Ground-truth camera rotations.
+    \item Ground-truth camera translations.
+    \item Corresponding camera pair identifiers.
+\end{itemize}
+
+\paragraph{Required prediction.}
+
+\begin{itemize}
+    \item Predicted camera rotations.
+    \item Predicted camera translations.
+\end{itemize}
+
+\paragraph{Joint angular error.}
+
+A standard formulation of joint relative pose error is
+
+\begin{equation}
+\boxed{
+e_{\mathrm{pose}}(i,j)
+=
+\max
+\left(
+e_R(i,j),e_t(i,j)
+\right)
+}
+\end{equation}
+
+A pair is successful at angular threshold $\theta$
+when both errors satisfy the threshold:
+
+\begin{equation}
+e_R(i,j)<\theta
+\quad\land\quad
+e_t(i,j)<\theta.
+\end{equation}
+
+This is equivalent to
+
+\begin{equation}
+e_{\mathrm{pose}}(i,j)<\theta.
+\end{equation}
+
+\paragraph{Accuracy curve.}
+
+The joint relative pose accuracy at threshold $\theta$
+is defined as
+
+\begin{equation}
+A(\theta)
+=
+\frac{1}{N_p}
+\sum_{(i,j)\in\mathcal{E}}
+\ind[e_{\mathrm{pose}}(i,j)<\theta].
+\end{equation}
+
+\paragraph{Continuous area-under-curve interpretation.}
+
+A normalized continuous interpretation of pose accuracy
+up to threshold $\Theta$ is
+
+\begin{equation}
+\boxed{
+\operatorname{mAA}@\Theta
+=
+\frac{100}{\Theta}
+\int_{0}^{\Theta}A(\theta)\,d\theta
+}
+\label{eq:maa}
+\end{equation}
+
+For the $30^\circ$ threshold,
+
+\begin{equation}
+\Theta=30^\circ.
+\end{equation}
+
+Consequently,
+
+\begin{equation}
+\operatorname{mAA}@30
+=
+\frac{100}{30}
+\int_0^{30}A(\theta)\,d\theta.
+\end{equation}
+
+\paragraph{Discrete approximation.}
+
+For a discrete threshold set
+
+\begin{equation}
+\mathcal{T}
+=
+\{\theta_1,\theta_2,\ldots,\theta_K\},
+\end{equation}
+
+with uniformly spaced thresholds, a corresponding
+discrete mean accuracy is
+
+\begin{equation}
+\operatorname{mAA}_{\mathrm{discrete}}
+=
+\frac{100}{K}
+\sum_{k=1}^{K}A(\theta_k).
+\end{equation}
+
+For example, a possible discretization is
+
+\begin{equation}
+\mathcal{T}=\{1,2,\ldots,30\}^\circ.
+\end{equation}
+
+This discretization illustrates the computation
+and is not asserted to be the exact implementation
+used by DUSt3R.
+
+\paragraph{Numerical example.}
+
+Consider five camera pairs:
+
+\begin{table}[htbp]
+\centering
+\begin{tabular}{cccc}
+\toprule
+\textbf{Pair}
+&
+$e_R$
+&
+$e_t$
+&
+$\max(e_R,e_t)$
+\\
+\midrule
+
+1 & 2  & 3  & 3\\
+2 & 5  & 7  & 7\\
+3 & 10 & 12 & 12\\
+4 & 18 & 20 & 20\\
+5 & 25 & 35 & 35\\
+
+\bottomrule
+\end{tabular}
+\caption{Example relative pose errors in degrees.}
+\end{table}
+
+At threshold $15^\circ$,
+
+\begin{equation}
+A(15)
+=
+\frac{3}{5}
+=
+0.6.
+\end{equation}
+
+At threshold $30^\circ$,
+
+\begin{equation}
+A(30)
+=
+\frac{4}{5}
+=
+0.8.
+\end{equation}
+
+For the continuous joint-error formulation,
+
+\begin{equation}
+\operatorname{mAA}@30
+=
+\frac{100}{N_p}
+\sum_{(i,j)\in\mathcal{E}}
+\max
+\left(
+0,1-\frac{e_{\mathrm{pose}}(i,j)}{30}
+\right).
+\end{equation}
+
+Therefore,
+
+\begin{align}
+\operatorname{mAA}@30
+&=
+\frac{100}{5}
+\left[
+\frac{27}{30}
++
+\frac{23}{30}
++
+\frac{18}{30}
++
+\frac{10}{30}
++
+0
+\right]
+\\
+&=52\%.
+\end{align}
+
+This example illustrates the continuous joint-error
+definition rather than a verified numerical reproduction
+of the PoseDiffusion implementation.
+
+\paragraph{Computation procedure.}
+
+\begin{enumerate}
+    \item Generate corresponding camera pairs.
+    \item Calculate relative rotation errors.
+    \item Calculate relative translation angular errors.
+    \item Combine errors using the reference protocol.
+    \item Construct the angular accuracy curve.
+    \item Calculate the prescribed normalized area
+          or discrete accuracy average.
+\end{enumerate}
+
+\paragraph{Range.}
+
+\begin{equation}
+\operatorname{mAA}@30\in[0,100]\%.
+\end{equation}
+
+\paragraph{Optimization direction.}
+Higher is better.
+
+\paragraph{Ideal value.}
+$100\%$.
+
+\paragraph{Interpretation.}
+
+A higher mAA indicates better relative pose accuracy
+across multiple angular error tolerances.
+
+\paragraph{Benchmark implementation note.}
+
+The DUSt3R paper describes mAA@30 as an area-under-curve
+accuracy metric involving relative rotation and
+translation accuracy, and refers to PoseDiffusion.
+
+It does not fully specify all threshold discretization
+and aggregation details in the main text.
+
+The mathematical formulations above explain the
+standard joint-error interpretation. Exact reproduction
+of the original reported results requires the
+PoseDiffusion reference implementation.
+
+% ---------------------------------------------------------
+\subsection{Relative Pose Evaluation Algorithm}
+% ---------------------------------------------------------
+
+\begin{algorithm}[htbp]
+\caption{Relative Camera Pose Evaluation}
+\begin{algorithmic}[1]
+
+\Require Ground-truth poses $\{T_i\}$,
+predicted poses $\{\hat{T}_i\}$,
+evaluated camera pairs $\mathcal{E}$
+
+\Ensure RRA@15, RTA@15, mAA@30
+
+\For{each camera pair $(i,j)\in\mathcal{E}$}
+
+    \State $T_{ij}\gets T_i^{-1}T_j$
+
+    \State $\hat{T}_{ij}\gets\hat{T}_i^{-1}\hat{T}_j$
+
+    \State Extract $R_{ij},t_{ij}$ from $T_{ij}$
+
+    \State Extract $\hat{R}_{ij},\hat{t}_{ij}$
+    from $\hat{T}_{ij}$
+
+    \State $e_R(i,j)\gets
+    \Call{RotationError}{R_{ij},\hat{R}_{ij}}$
+
+    \State $e_t(i,j)\gets
+    \Call{TranslationError}{t_{ij},\hat{t}_{ij}}$
+
+    \State Store $e_R(i,j)$ and $e_t(i,j)$
+
+\EndFor
+
+\State $\mathrm{RRA}@15\gets
+100\Call{Mean}{\ind[e_R<15]}$
+
+\State $\mathrm{RTA}@15\gets
+100\Call{Mean}{\ind[e_t<15]}$
+
+\State $\mathrm{mAA}@30\gets
+\Call{BenchmarkPoseAccuracy}{e_R,e_t,30}$
+
+\State \Return $\mathrm{RRA}@15,
+\mathrm{RTA}@15,\mathrm{mAA}@30$
+
+\end{algorithmic}
+\end{algorithm}
+
+% =========================================================
+\section{Relative Camera Pose Estimation Benchmark}
+% =========================================================
+
+\subsection{Evaluation Datasets}
+
+The original DUSt3R paper evaluates relative camera
+pose estimation on CO3Dv2 and RealEstate10K.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{lll}
+\toprule
+\textbf{Property}
+&
+\textbf{CO3Dv2}
+&
+\textbf{RealEstate10K}
+\\
+\midrule
+
+Domain
+&
+Object-centric
+&
+Indoor/outdoor scenes
+\\
+
+Total frames
+&
+Approximately 6M
+&
+Approximately 10M
+\\
+
+Video sequences
+&
+Approximately 37K
+&
+Approximately 80K
+\\
+
+Evaluation subset
+&
+41 categories
+&
+1.8K test clips
+\\
+
+Frames per sequence
+&
+10
+&
+10
+\\
+
+Image pairs per sequence
+&
+45
+&
+45
+\\
+
+Reference camera poses
+&
+COLMAP
+&
+SLAM and BA
+\\
+
+\bottomrule
+\end{tabular}
+\caption{Relative pose benchmark dataset characteristics
+reported in the DUSt3R paper.}
+\end{table}
+
+\subsection{Camera Pair Construction}
+
+For each evaluated sequence, ten frames are randomly
+selected.
+
+The number of unordered camera pairs is
+
+\begin{equation}
+N_p=\binom{V}{2}
+=
+\frac{V(V-1)}{2}.
+\end{equation}
+
+For $V=10$,
+
+\begin{equation}
+N_p
+=
+\frac{10(10-1)}{2}
+=
+45.
+\end{equation}
+
+The evaluation considers the geometric relationships
+between these selected viewpoints.
+
+\subsection{Camera Pose Recovery Methods}
+
+The original DUSt3R paper reports relative pose
+estimation using two approaches:
+
+\begin{enumerate}
+    \item PnP-RANSAC.
+    \item Global Alignment (GA).
+\end{enumerate}
+
+Both approaches are evaluated using the same relative
+pose metrics.
+
+\subsection{Original DUSt3R Results}
+
+\begin{table}[htbp]
+\centering
+\small
+\resizebox{\textwidth}{!}{
+\begin{tabular}{lcccc}
+\toprule
+
+&
+\multicolumn{3}{c}{\textbf{CO3Dv2}}
+&
+\textbf{RealEstate10K}
+\\
+
+\cmidrule(lr){2-4}
+\cmidrule(lr){5-5}
+
+\textbf{Method}
+&
+\textbf{RRA@15}
+&
+\textbf{RTA@15}
+&
+\textbf{mAA@30}
+&
+\textbf{mAA@30}
+\\
+
+\midrule
+
+RelPose
+& 57.1 & -- & -- & --\\
+
+COLMAP+SPSG
+& 36.1 & 27.3 & 25.3 & 45.2\\
+
+PixSfM
+& 33.7 & 32.9 & 30.1 & 49.4\\
+
+PoseReg
+& 53.2 & 49.1 & 45.0 & --\\
+
+PoseDiffusion
+& 80.5 & 79.8 & 66.5 & 48.0\\
+
+\midrule
+
+DUSt3R 512 (PnP)
+& 94.3 & 88.4 & 77.2 & 61.2\\
+
+DUSt3R 512 (GA)
+& 96.2 & 86.8 & 76.7 & 67.7\\
+
+\bottomrule
+\end{tabular}
+}
+\caption{Relative camera pose evaluation results from
+Table 2 of the DUSt3R paper using ten randomly selected
+frames. All reported values are percentages.}
+\label{tab:pose_results}
+\end{table}
+
+% =========================================================
+\section{Visual Localization Metrics}
+% =========================================================
+
+\subsection{Problem Definition}
+
+Visual localization estimates the absolute position
+and orientation of a query camera within a reference
+world coordinate system.
+
+Unlike relative pose estimation, absolute camera pose
+estimation requires the predicted camera pose to be
+expressed in the same world coordinate system as
+the ground truth.
+
+The original DUSt3R paper reports:
+
+\begin{itemize}
+    \item Median Translation Error.
+    \item Median Rotation Error.
+\end{itemize}
+
+% ---------------------------------------------------------
+\subsection{Median Translation Error}
+% ---------------------------------------------------------
+
+\paragraph{Metric name.}
+Median Translation Error.
+
+\paragraph{Objective.}
+
+Median Translation Error measures the physical
+displacement between predicted and ground-truth
+camera centers.
+
+It evaluates the accuracy of absolute camera
+position estimation.
+
+\paragraph{Required ground-truth data.}
+
+\begin{itemize}
+    \item Ground-truth camera centers or camera poses.
+    \item Reference world coordinate system.
+    \item Metric physical scale.
+\end{itemize}
+
+\paragraph{Required prediction.}
+
+\begin{itemize}
+    \item Predicted absolute camera centers or poses.
+\end{itemize}
+
+\paragraph{Mathematical formulation.}
+
+Let
+
+\begin{equation}
+c_i=
+\begin{bmatrix}
+c_{x,i}\\c_{y,i}\\c_{z,i}
+\end{bmatrix}
+\end{equation}
+
+denote the ground-truth camera center.
+
+Let
+
+\begin{equation}
+\hat{c}_i=
+\begin{bmatrix}
+\hat{c}_{x,i}\\
+\hat{c}_{y,i}\\
+\hat{c}_{z,i}
+\end{bmatrix}
+\end{equation}
+
+denote the predicted camera center.
+
+The translation error of camera $i$ is
+
+\begin{equation}
+\boxed{
+e_{\mathrm{trans}}^i
+=
+\norm{\hat{c}_i-c_i}_2
+}
+\end{equation}
+
+Expanding the Euclidean distance gives
+
+\begin{equation}
+e_{\mathrm{trans}}^i
+=
+\sqrt{
+(\hat{c}_{x,i}-c_{x,i})^2
++
+(\hat{c}_{y,i}-c_{y,i})^2
++
+(\hat{c}_{z,i}-c_{z,i})^2
+}.
+\end{equation}
+
+The reported metric is the median across all
+evaluated query cameras:
+
+\begin{equation}
+\boxed{
+E_{\mathrm{trans}}^{\mathrm{median}}
+=
+\operatorname{median}_{i=1,\ldots,V}
+e_{\mathrm{trans}}^i
+}
+\label{eq:median_trans}
+\end{equation}
+
+\paragraph{Computation procedure.}
+
+\begin{enumerate}
+    \item Load predicted and ground-truth absolute poses.
+    \item Convert both poses to a consistent convention.
+    \item Extract camera centers.
+    \item Verify compatible world coordinates and scale.
+    \item Calculate Euclidean camera position errors.
+    \item Calculate the median of all position errors.
+    \item Convert meters to centimeters, if required.
+\end{enumerate}
+
+\paragraph{Numerical example.}
+
+Suppose the translation errors of five cameras are
+
+\begin{equation}
+e_{\mathrm{trans}}
+=
+\{1,2,3,5,50\}\;\mathrm{cm}.
+\end{equation}
+
+The median translation error is
+
+\begin{equation}
+E_{\mathrm{trans}}^{\mathrm{median}}
+=
+3\;\mathrm{cm}.
+\end{equation}
+
+\paragraph{Unit.}
+Centimeters (cm).
+
+\paragraph{Optimization direction.}
+Lower is better.
+
+\paragraph{Ideal value.}
+Zero.
+
+\paragraph{Interpretation.}
+
+A median translation error of $3$ cm means that
+the median physical displacement of the predicted
+camera centers from their reference locations is
+$3$ cm.
+
+\paragraph{Limitation.}
+
+The median is robust to extreme outliers, but it
+may conceal severe errors affecting a minority
+of query images.
+
+% ---------------------------------------------------------
+\subsection{Median Rotation Error}
+% ---------------------------------------------------------
+
+\paragraph{Metric name.}
+Median Rotation Error.
+
+\paragraph{Objective.}
+
+Median Rotation Error measures the angular discrepancy
+between predicted and ground-truth absolute camera
+orientations.
+
+\paragraph{Required ground-truth data.}
+
+\begin{itemize}
+    \item Ground-truth absolute camera rotations.
+\end{itemize}
+
+\paragraph{Required prediction.}
+
+\begin{itemize}
+    \item Predicted absolute camera rotations.
+\end{itemize}
+
+\paragraph{Precondition.}
+
+Predicted and ground-truth rotations must be expressed
+using the same coordinate and orientation convention.
+
+\paragraph{Mathematical formulation.}
+
+For camera $i$, define the rotation residual as
+
+\begin{equation}
+R_{\mathrm{err}}^i
+=
+\hat{R}_iR_i^\top.
+\end{equation}
+
+The corresponding rotation error in degrees is
+
+\begin{equation}
+\boxed{
+e_{\mathrm{rot}}^i
+=
+\frac{180}{\pi}
+\cos^{-1}
+\left(
+\clip
+\left(
+\frac{
+\operatorname{tr}(\hat{R}_iR_i^\top)-1
+}{2},
+-1,1
+\right)
+\right)
+}
+\end{equation}
+
+The median rotation error is
+
+\begin{equation}
+\boxed{
+E_{\mathrm{rot}}^{\mathrm{median}}
+=
+\operatorname{median}_{i=1,\ldots,V}
+e_{\mathrm{rot}}^i
+}
+\label{eq:median_rot}
+\end{equation}
+
+\paragraph{Computation procedure.}
+
+\begin{enumerate}
+    \item Load corresponding camera rotation matrices.
+    \item Calculate the relative residual rotation.
+    \item Calculate the residual rotation angle.
+    \item Convert the angle to degrees.
+    \item Calculate the median across all query cameras.
+\end{enumerate}
+
+\paragraph{Numerical example.}
+
+Suppose the absolute camera rotation errors are
+
+\begin{equation}
+e_{\mathrm{rot}}
+=
+\{0.5,0.8,1.0,1.5,15.0\}^\circ.
+\end{equation}
+
+The median rotation error is
+
+\begin{equation}
+E_{\mathrm{rot}}^{\mathrm{median}}
+=
+1.0^\circ.
+\end{equation}
+
+\paragraph{Unit.}
+Degrees.
+
+\paragraph{Range.}
+
+\begin{equation}
+E_{\mathrm{rot}}^{\mathrm{median}}
+\in[0,180].
+\end{equation}
+
+\paragraph{Optimization direction.}
+Lower is better.
+
+\paragraph{Ideal value.}
+Zero.
+
+\paragraph{Limitation.}
+
+Median Rotation Error evaluates orientation but
+does not evaluate camera position.
+
+It should therefore be reported together with
+Median Translation Error.
+
+% ---------------------------------------------------------
+\subsection{Absolute Pose Evaluation Algorithm}
+% ---------------------------------------------------------
+
+\begin{algorithm}[htbp]
+\caption{Absolute Camera Pose Evaluation}
+\begin{algorithmic}[1]
+
+\Require Predicted camera poses $\{\hat{T}_i\}$,
+ground-truth camera poses $\{T_i\}$
+
+\Ensure Median translation and rotation errors
+
+\For{each evaluated camera $i$}
+
+    \State Extract ground-truth rotation $R_i$
+
+    \State Extract predicted rotation $\hat{R}_i$
+
+    \State Extract ground-truth camera center $c_i$
+
+    \State Extract predicted camera center $\hat{c}_i$
+
+    \State $e_{\mathrm{trans}}^i
+    \gets\norm{\hat{c}_i-c_i}_2$
+
+    \State $e_{\mathrm{rot}}^i
+    \gets
+    \Call{RotationError}{R_i,\hat{R}_i}$
+
+\EndFor
+
+\State $E_{\mathrm{trans}}
+\gets
+\Call{Median}{e_{\mathrm{trans}}}$
+
+\State $E_{\mathrm{rot}}
+\gets
+\Call{Median}{e_{\mathrm{rot}}}$
+
+\State Convert translation error to centimeters
+
+\State \Return $E_{\mathrm{trans}},E_{\mathrm{rot}}$
+
+\end{algorithmic}
+\end{algorithm}
+
+% =========================================================
+\section{Visual Localization Benchmark}
+% =========================================================
+
+\subsection{Evaluation Protocol}
+
+The original DUSt3R visual localization experiment uses
+DUSt3R as a dense pixel correspondence estimator
+between a query image and retrieved reference images.
+
+The reference images provide the geometric information
+required to estimate absolute camera poses.
+
+The experiment uses:
+
+\begin{itemize}
+    \item The top retrieved reference image for 7Scenes.
+    \item The top 20 retrieved reference images for
+          Cambridge Landmarks.
+    \item Known query camera intrinsics for the main
+          results in Table 1.
+\end{itemize}
+
+Unlike the fully unconstrained reconstruction experiment,
+this visual localization configuration uses known
+ground-truth query intrinsics.
+
+% ---------------------------------------------------------
+\subsection{7Scenes Dataset}
+% ---------------------------------------------------------
+
+7Scenes contains seven indoor environments with
+RGB-D images and associated six-degree-of-freedom
+camera poses.
+
+The original DUSt3R 512 results are
+
+\begin{table}[htbp]
+\centering
+\begin{tabular}{lcc}
+\toprule
+\textbf{Scene}
+&
+\textbf{Translation Error}
+&
+\textbf{Rotation Error}
+\\
+&
+(cm) $\downarrow$
+&
+(deg) $\downarrow$
+\\
+\midrule
+
+Chess   & 3  & 0.97\\
+Fire    & 3  & 0.95\\
+Heads   & 2  & 1.37\\
+Office  & 3  & 1.01\\
+Pumpkin & 4  & 1.14\\
+Kitchen & 4  & 1.34\\
+Stairs  & 11 & 2.84\\
+
+\bottomrule
+\end{tabular}
+\caption{DUSt3R 512 visual localization results on
+7Scenes, reproduced from Table 1.}
+\label{tab:7scenes_results}
+\end{table}
+
+% ---------------------------------------------------------
+\subsection{Cambridge Landmarks Dataset}
+% ---------------------------------------------------------
+
+Cambridge Landmarks contains outdoor scenes with
+RGB images and associated reference camera poses
+obtained using Structure-from-Motion.
+
+Five scenes are reported in Table 1 of the DUSt3R paper.
+
+\begin{table}[htbp]
+\centering
+\begin{tabular}{lcc}
+\toprule
+\textbf{Scene}
+&
+\textbf{Translation Error}
+&
+\textbf{Rotation Error}
+\\
+&
+(cm) $\downarrow$
+&
+(deg) $\downarrow$
+\\
+\midrule
+
+Shop Facade       & 6  & 0.26\\
+Old Hospital      & 17 & 0.33\\
+King's College    & 11 & 0.20\\
+St. Mary's Church & 7  & 0.24\\
+Great Court       & 38 & 0.16\\
+
+\bottomrule
+\end{tabular}
+\caption{DUSt3R 512 visual localization results on
+Cambridge Landmarks, reproduced from Table 1.}
+\label{tab:cambridge_results}
+\end{table}
+
+% =========================================================
+\section{Runtime Evaluation}
+% =========================================================
+
+\paragraph{Metric name.}
+Average Runtime.
+
+\paragraph{Metric status.}
+
+Runtime is reported in Table 3 of the original
+DUSt3R paper for the multi-view depth benchmark.
+
+\paragraph{Objective.}
+
+Measure the computational time required to perform
+the evaluated depth estimation operation.
+
+\paragraph{Required ground-truth data.}
+None.
+
+\paragraph{Required data.}
+
+\begin{itemize}
+    \item Execution start timestamp.
+    \item Execution end timestamp.
+    \item Evaluation hardware configuration.
+    \item Input resolution and workload configuration.
+\end{itemize}
+
+\paragraph{Mathematical formulation.}
+
+For an evaluated execution $i$,
+
+\begin{equation}
+T_i=
+t_i^{\mathrm{end}}
+-
+t_i^{\mathrm{start}}.
+\end{equation}
+
+Given $N_r$ repeated executions, the average runtime is
+
+\begin{equation}
+\boxed{
+T_{\mathrm{avg}}
+=
+\frac{1}{N_r}
+\sum_{i=1}^{N_r}
+T_i
+}
+\end{equation}
+
+\paragraph{Suggested measurement procedure.}
+
+\begin{enumerate}
+    \item Load the model and prepare the evaluation input.
+    \item Perform warm-up executions if required.
+    \item Synchronize the GPU before recording the time.
+    \item Record the execution start timestamp.
+    \item Execute the evaluated operation.
+    \item Synchronize the GPU.
+    \item Record the execution end timestamp.
+    \item Repeat and calculate the average runtime.
+\end{enumerate}
+
+This is a general measurement procedure. The paper
+does not completely specify all timing implementation
+details in its main evaluation description.
+
+\paragraph{Unit.}
+Seconds.
+
+\paragraph{Optimization direction.}
+Lower is better.
+
+\paragraph{Original results.}
+
+\begin{table}[htbp]
+\centering
+\begin{tabular}{lc}
+\toprule
+\textbf{Method}
+&
+\textbf{Runtime (s)} $\downarrow$
+\\
+\midrule
+
+COLMAP              & $\approx180$\\
+Robust MVD Baseline & 0.06\\
+DUSt3R 224-NoCroCo  & 0.05\\
+DUSt3R 224          & 0.05\\
+DUSt3R 512          & 0.13\\
+
+\bottomrule
+\end{tabular}
+\caption{Selected runtime results from Table 3
+of the original DUSt3R paper.}
+\end{table}
+
+\paragraph{Limitations.}
+
+Runtime depends on hardware, image resolution,
+numerical precision, implementation, and workload.
+
+The reported multi-view depth runtime must not
+be interpreted as the total time required to
+reconstruct an arbitrary multi-view scene.
+
+% =========================================================
+\section{Training Dataset Summary}
+% =========================================================
+
+The original DUSt3R model is trained using a mixture
+of eight datasets.
+
+\begin{table}[htbp]
+\centering
+\begin{tabular}{ll}
+\toprule
+\textbf{Dataset}
+&
+\textbf{Primary Domain}
+\\
+\midrule
+
+Habitat
+& Indoor rendered environments
+\\
+
+ARKitScenes
+& Real indoor environments
+\\
+
+MegaDepth
+& Real-world scenes and landmarks
+\\
+
+Static Scenes 3D
+& Synthetic geometric scenes
+\\
+
+BlendedMVS
+& Multi-view reconstruction scenes
+\\
+
+ScanNet++
+& High-fidelity indoor scenes
+\\
+
+CO3Dv2
+& Object-centric multi-view images
+\\
+
+Waymo
+& Outdoor driving environments
+\\
+
+\bottomrule
+\end{tabular}
+\caption{Training datasets used by DUSt3R.}
+\end{table}
+
+Approximately $8.5$ million image pairs are extracted
+from the combined datasets.
+
+During each training epoch, an equal number of
+image pairs is randomly sampled from each dataset
+to balance differences in dataset size.
+
+The evaluation benchmarks described in the preceding
+sections should be distinguished from this training
+dataset mixture.
+
+In particular, CO3Dv2 is used for both training and
+relative pose evaluation, subject to the prescribed
+evaluation split.
+
+% =========================================================
+\section{Evaluation Requirements Summary}
+% =========================================================
+
+\begin{longtable}{
+    p{0.25\textwidth}
+    p{0.25\textwidth}
+    p{0.24\textwidth}
+    p{0.12\textwidth}
+}
+\toprule
+\textbf{Metric}
+&
+\textbf{Ground Truth}
+&
+\textbf{Prediction}
+&
+\textbf{Unit}
+\\
+\midrule
+\endhead
+
+Accuracy $\downarrow$
+&
+Point cloud
+&
+Point cloud
+&
+mm
+\\
+
+Completeness $\downarrow$
+&
+Point cloud
+&
+Point cloud
+&
+mm
+\\
+
+Overall Error $\downarrow$
+&
+Point cloud
+&
+Point cloud
+&
+mm
+\\
+
+AbsRel $\downarrow$
+&
+Depth map
+&
+Depth map
+&
+\%
+\\
+
+$\delta_{1.25}\uparrow$
+&
+Depth map
+&
+Depth map
+&
+\%
+\\
+
+$\tau_{1.03}\uparrow$
+&
+Depth map
+&
+Depth map
+&
+\%
+\\
+
+RRA@15 $\uparrow$
+&
+Relative rotations
+&
+Relative rotations
+&
+\%
+\\
+
+RTA@15 $\uparrow$
+&
+Relative translations
+&
+Relative translations
+&
+\%
+\\
+
+mAA@30 $\uparrow$
+&
+Relative camera poses
+&
+Relative camera poses
+&
+\%
+\\
+
+Median Translation $\downarrow$
+&
+Absolute camera centers
+&
+Absolute camera centers
+&
+cm
+\\
+
+Median Rotation $\downarrow$
+&
+Absolute rotations
+&
+Absolute rotations
+&
+deg
+\\
+
+Runtime $\downarrow$
+&
+None
+&
+Execution time
+&
+s
+\\
+
+\bottomrule
+\end{longtable}
+
+% =========================================================
+\section{Summary of Original DUSt3R Baseline Results}
+% =========================================================
+
+\begin{longtable}{
+    p{0.24\textwidth}
+    p{0.25\textwidth}
+    p{0.27\textwidth}
+    p{0.12\textwidth}
+}
+\toprule
+\textbf{Task}
+&
+\textbf{Dataset}
+&
+\textbf{Metric}
+&
+\textbf{Value}
+\\
+\midrule
+\endhead
+
+3D reconstruction
+&
+DTU
+&
+Accuracy
+&
+2.677 mm
+\\
+
+3D reconstruction
+&
+DTU
+&
+Completeness
+&
+0.805 mm
+\\
+
+3D reconstruction
+&
+DTU
+&
+Overall
+&
+1.741 mm
+\\
+
+Monocular depth
+&
+NYUv2
+&
+AbsRel
+&
+6.50\%
+\\
+
+Monocular depth
+&
+NYUv2
+&
+$\delta_{1.25}$
+&
+94.09\%
+\\
+
+Multi-view depth
+&
+Reported average
+&
+AbsRel
+&
+4.73\%
+\\
+
+Multi-view depth
+&
+Reported average
+&
+$\tau_{1.03}$
+&
+64.52\%
+\\
+
+Relative pose (GA)
+&
+CO3Dv2
+&
+RRA@15
+&
+96.2\%
+\\
+
+Relative pose (GA)
+&
+CO3Dv2
+&
+RTA@15
+&
+86.8\%
+\\
+
+Relative pose (GA)
+&
+CO3Dv2
+&
+mAA@30
+&
+76.7\%
+\\
+
+Relative pose (PnP)
+&
+CO3Dv2
+&
+RRA@15
+&
+94.3\%
+\\
+
+Relative pose (PnP)
+&
+CO3Dv2
+&
+RTA@15
+&
+88.4\%
+\\
+
+Relative pose (PnP)
+&
+CO3Dv2
+&
+mAA@30
+&
+77.2\%
+\\
+
+Relative pose (GA)
+&
+RealEstate10K
+&
+mAA@30
+&
+67.7\%
+\\
+
+Visual localization
+&
+7Scenes (Chess)
+&
+Median Translation
+&
+3 cm
+\\
+
+Visual localization
+&
+7Scenes (Chess)
+&
+Median Rotation
+&
+$0.97^\circ$
+\\
+
+Multi-view depth
+&
+Reported average
+&
+Runtime
+&
+0.13 s
+\\
+
+\bottomrule
+\end{longtable}
+
+% =========================================================
+\section{Benchmark Reproduction Requirements}
+% =========================================================
+
+For a fair comparison between the original DUSt3R
+model and architectural modifications, the evaluation
+must preserve the corresponding benchmark protocol.
+
+The following experimental settings should be controlled:
+
+\begin{enumerate}
+    \item Evaluation dataset and test split.
+    \item Input image resolution.
+    \item Number of input camera views.
+    \item Image-pair selection.
+    \item Ground-truth valid regions.
+    \item Depth normalization and scale alignment.
+    \item Global coordinate alignment.
+    \item Point cloud sampling and distance filtering.
+    \item Relative camera pose conventions.
+    \item Metric aggregation procedure.
+    \item Hardware and timing conditions.
+\end{enumerate}
+
+For exact reproduction of the original paper,
+the DTU, RobustMVD, and PoseDiffusion reference
+evaluation protocols should be followed.
+
+General-purpose implementations of the mathematical
+metrics may produce different values if benchmark-specific
+masking, sampling, alignment, or aggregation rules
+are omitted.
+
+% =========================================================
+\section{Reference Implementations}
+% =========================================================
+
+\begin{longtable}{
+    p{0.25\textwidth}
+    p{0.33\textwidth}
+    p{0.32\textwidth}
+}
+\toprule
+\textbf{Evaluation Task}
+&
+\textbf{Metrics}
+&
+\textbf{Reference}
+\\
+\midrule
+\endhead
+
+3D reconstruction
+&
+Accuracy, Completeness, Overall
+&
+DTU evaluation protocol
+\\
+
+Multi-view depth
+&
+AbsRel, Inlier Ratio
+&
+RobustMVD benchmark
+\\
+
+Monocular depth
+&
+AbsRel, $\delta_{1.25}$
+&
+Corresponding monocular depth
+benchmark protocols
+\\
+
+Relative camera pose
+&
+RRA@15, RTA@15, mAA@30
+&
+PoseDiffusion evaluation
+\\
+
+Visual localization
+&
+Median translation and rotation
+&
+DUSt3R visual localization code
+\\
+
+Runtime
+&
+Average execution time
+&
+Matched evaluation workload
+\\
+
+\bottomrule
+\end{longtable}
+
+The relevant public repositories include:
+
+\begin{itemize}
+    \item DUSt3R:
+    \url{https://github.com/naver/dust3r}
+
+    \item DTU evaluation Python implementation:
+    \url{https://github.com/jzhangbs/DTUeval-python}
+
+    \item Robust Multi-View Depth Benchmark:
+    \url{https://github.com/lmb-freiburg/robustmvd}
+
+    \item PoseDiffusion:
+    \url{https://github.com/facebookresearch/PoseDiffusion}
+\end{itemize}
+
+% =========================================================
+\section{Conclusion}
+% =========================================================
+
+The original DUSt3R evaluation framework measures
+multiple complementary aspects of geometric computer
+vision performance.
+
+Three-dimensional reconstruction is evaluated using
+Accuracy, Completeness, and Overall Error.
+
+Monocular depth estimation is evaluated using
+Absolute Relative Error and Threshold Accuracy
+with a multiplicative threshold of $1.25$.
+
+Multi-view depth estimation is evaluated using
+Absolute Relative Error and Inlier Ratio with a
+stricter threshold of $1.03$.
+
+Relative camera pose estimation is evaluated using
+Relative Rotation Accuracy, Relative Translation
+Accuracy, and Mean Average Accuracy.
+
+Absolute camera pose estimation is evaluated using
+Median Translation Error and Median Rotation Error.
+
+Runtime is additionally reported for the multi-view
+depth estimation benchmark.
+
+Together, these metrics characterize the geometric
+reconstruction quality, depth prediction accuracy,
+camera pose estimation performance, and computational
+runtime of the original DUSt3R framework.
+
+% =========================================================
+% References
+% =========================================================
+
+\begin{thebibliography}{9}
+
+\bibitem{dust3r}
+S. Wang, V. Leroy, Y. Cabon, B. Chidlovskii,
+and J. Revaud,
+\textit{DUSt3R: Geometric 3D Vision Made Easy},
+IEEE/CVF Conference on Computer Vision and
+Pattern Recognition (CVPR), 2024.
+arXiv:2312.14132v3.
+\url{https://arxiv.org/abs/2312.14132}
+
+\bibitem{dtu}
+H. Aan{\ae}s, R. R. Jensen, G. Vogiatzis,
+E. Tola, and A. B. Dahl,
+\textit{Large-Scale Data for Multiple-View Stereopsis},
+International Journal of Computer Vision, 2016.
+
+\bibitem{robustmvd}
+\textit{A Benchmark for Robust Multi-View Depth
+Estimation},
+Reference benchmark repository:
+\url{https://github.com/lmb-freiburg/robustmvd}
+
+\bibitem{posediffusion}
+\textit{PoseDiffusion: Solving Pose Estimation
+via Diffusion-aided Bundle Adjustment},
+International Conference on Computer Vision
+(ICCV), 2023.
+\url{https://github.com/facebookresearch/PoseDiffusion}
+
+\end{thebibliography}
+
+\end{document}

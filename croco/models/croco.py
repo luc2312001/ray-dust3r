@@ -19,6 +19,8 @@ from models.masking import RandomMask
 
 
 class CroCoNet(nn.Module):
+    encoder_block_cls = Block
+    decoder_block_cls = DecoderBlock
 
     def __init__(self,
                  img_size=224,           # input image size
@@ -44,30 +46,13 @@ class CroCoNet(nn.Module):
         # mask generations
         self._set_mask_generator(self.patch_embed.num_patches, mask_ratio)
 
-        self.pos_embed = pos_embed
-        if pos_embed=='cosine':
-            # positional embedding of the encoder 
-            enc_pos_embed = get_2d_sincos_pos_embed(enc_embed_dim, self.patch_embed.grid_size, n_cls_token=0)
-            self.register_buffer('enc_pos_embed', torch.from_numpy(enc_pos_embed).float())
-            # positional embedding of the decoder  
-            dec_pos_embed = get_2d_sincos_pos_embed(dec_embed_dim, self.patch_embed.grid_size, n_cls_token=0)
-            self.register_buffer('dec_pos_embed', torch.from_numpy(dec_pos_embed).float())
-            # pos embedding in each block
-            self.rope = None # nothing for cosine 
-        elif pos_embed.startswith('RoPE'): # eg RoPE100 
-            self.enc_pos_embed = None # nothing to add in the encoder with RoPE
-            self.dec_pos_embed = None # nothing to add in the decoder with RoPE
-            if RoPE2D is None: raise ImportError("Cannot find cuRoPE2D, please install it following the README instructions")
-            freq = float(pos_embed[len('RoPE'):])
-            self.rope = RoPE2D(freq=freq)
-        else:
-            raise NotImplementedError('Unknown pos_embed '+pos_embed)
+        self._set_pos_embed(pos_embed)
 
         # transformer for the encoder 
         self.enc_depth = enc_depth
         self.enc_embed_dim = enc_embed_dim
         self.enc_blocks = nn.ModuleList([
-            Block(enc_embed_dim, enc_num_heads, mlp_ratio, qkv_bias=True, norm_layer=norm_layer, rope=self.rope)
+            self.encoder_block_cls(enc_embed_dim, enc_num_heads, mlp_ratio, qkv_bias=True, norm_layer=norm_layer, rope=self.rope)
             for i in range(enc_depth)])
         self.enc_norm = norm_layer(enc_embed_dim)
         
@@ -82,6 +67,26 @@ class CroCoNet(nn.Module):
         
         # initializer weights
         self.initialize_weights()           
+
+    def _set_pos_embed(self, pos_embed):
+        self.pos_embed = pos_embed
+        if pos_embed=='cosine':
+            # positional embedding of the encoder
+            enc_pos_embed = get_2d_sincos_pos_embed(enc_embed_dim, self.patch_embed.grid_size, n_cls_token=0)
+            self.register_buffer('enc_pos_embed', torch.from_numpy(enc_pos_embed).float())
+            # positional embedding of the decoder
+            dec_pos_embed = get_2d_sincos_pos_embed(dec_embed_dim, self.patch_embed.grid_size, n_cls_token=0)
+            self.register_buffer('dec_pos_embed', torch.from_numpy(dec_pos_embed).float())
+            # pos embedding in each block
+            self.rope = None # nothing for cosine
+        elif pos_embed.startswith('RoPE'): # eg RoPE100
+            self.enc_pos_embed = None # nothing to add in the encoder with RoPE
+            self.dec_pos_embed = None # nothing to add in the decoder with RoPE
+            if RoPE2D is None: raise ImportError("Cannot find cuRoPE2D, please install it following the README instructions")
+            freq = float(pos_embed[len('RoPE'):])
+            self.rope = RoPE2D(freq=freq)
+        else:
+            raise NotImplementedError('Unknown pos_embed '+pos_embed)
 
     def _set_patch_embed(self, img_size=224, patch_size=16, enc_embed_dim=768):
         self.patch_embed = PatchEmbed(img_size, patch_size, 3, enc_embed_dim)
@@ -99,7 +104,7 @@ class CroCoNet(nn.Module):
         self.decoder_embed = nn.Linear(enc_embed_dim, dec_embed_dim, bias=True)
         # transformer for the decoder 
         self.dec_blocks = nn.ModuleList([
-            DecoderBlock(dec_embed_dim, dec_num_heads, mlp_ratio=mlp_ratio, qkv_bias=True, norm_layer=norm_layer, norm_mem=norm_im2_in_dec, rope=self.rope)
+            self.decoder_block_cls(dec_embed_dim, dec_num_heads, mlp_ratio=mlp_ratio, qkv_bias=True, norm_layer=norm_layer, norm_mem=norm_im2_in_dec, rope=self.rope)
             for i in range(dec_depth)])
         # final norm layer 
         self.dec_norm = norm_layer(dec_embed_dim)
