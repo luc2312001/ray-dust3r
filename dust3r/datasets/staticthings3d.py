@@ -63,6 +63,7 @@ class StaticThings3D (BaseStereoViewDataset):
                 camera_pose = camera_pose, # cam2world
                 camera_intrinsics = intrinsics,
                 dataset = 'StaticThings3D',
+                scene = seq_path,
                 label = seq_path,
                 instance = cam+'_'+img))
 

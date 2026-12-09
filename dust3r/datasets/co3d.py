@@ -132,6 +132,7 @@ class Co3d(BaseStereoViewDataset):
                 camera_pose=camera_pose,
                 camera_intrinsics=intrinsics,
                 dataset=self.dataset_label,
+                scene=f'{obj}/{instance}',
                 label=osp.join(obj, instance),
                 instance=osp.split(impath)[1],
             ))

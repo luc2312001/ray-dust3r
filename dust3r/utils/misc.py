@@ -4,7 +4,16 @@
 # --------------------------------------------------------
 # utilitary functions for DUSt3R
 # --------------------------------------------------------
+from argparse import Namespace
+from contextlib import nullcontext
+
 import torch
+
+
+def checkpoint_arg_scope():
+    """Permit the saved CLI namespace without disabling weights-only loading."""
+    safe_globals = getattr(torch.serialization, 'safe_globals', None)
+    return safe_globals([Namespace]) if safe_globals is not None else nullcontext()
 
 
 def fill_default_args(kwargs, func):

@@ -71,6 +71,7 @@ class BlendedMVS (BaseStereoViewDataset):
                 camera_pose=camera_pose,  # cam2world
                 camera_intrinsics=intrinsics,
                 dataset='BlendedMVS',
+                scene=seq,
                 label=osp.relpath(seq_path, self.ROOT),
                 instance=impath))
 

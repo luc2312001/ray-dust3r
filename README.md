@@ -307,6 +307,8 @@ shapes and checkpoint loading, are in
 
 ## Training
 
+For opt-in path-transport metric distillation, see the [scene-cache and training guide](dust3r/transport/README.md).
+
 In this section, we present a short demonstration to get started with training DUSt3R.
 
 ### Datasets

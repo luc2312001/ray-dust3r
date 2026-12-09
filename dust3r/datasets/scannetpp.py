@@ -63,6 +63,7 @@ class ScanNetpp(BaseStereoViewDataset):
                 camera_pose=camera_pose.astype(np.float32),
                 camera_intrinsics=intrinsics.astype(np.float32),
                 dataset='ScanNet++',
+                scene=self.scenes[scene_id],
                 label=self.scenes[scene_id] + '_' + basename,
                 instance=f'{str(idx)}_{str(view_idx)}',
             ))

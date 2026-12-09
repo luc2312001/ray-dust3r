@@ -60,6 +60,7 @@ class Waymo (BaseStereoViewDataset):
                 camera_pose=camera_pose,  # cam2world
                 camera_intrinsics=intrinsics,
                 dataset='Waymo',
+                scene=osp.relpath(seq_path, self.ROOT),
                 label=osp.relpath(seq_path, self.ROOT),
                 instance=impath))
 

@@ -90,6 +90,7 @@ class MegaDepth(BaseStereoViewDataset):
                 camera_pose=camera_pose,  # cam2world
                 camera_intrinsics=intrinsics,
                 dataset='MegaDepth',
+                scene=f'{scene}/{subscene}',
                 label=osp.relpath(seq_path, self.ROOT),
                 instance=img))
 

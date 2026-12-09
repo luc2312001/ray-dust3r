@@ -29,9 +29,10 @@ def make_batch_symmetric(batch):
     return view1, view2
 
 
-def loss_of_one_batch(batch, model, criterion, device, symmetrize_batch=False, use_amp=False, ret=None):
+def loss_of_one_batch(batch, model, criterion, device, symmetrize_batch=False, use_amp=False, ret=None,
+                      transport=None):
     view1, view2 = batch
-    ignore_keys = set(['depthmap', 'dataset', 'label', 'instance', 'idx', 'true_shape', 'rng'])
+    ignore_keys = set(['depthmap', 'dataset', 'scene', 'label', 'instance', 'idx', 'true_shape', 'rng'])
     for view in batch:
         for name in view.keys():  # pseudo_focal
             if name in ignore_keys:
@@ -47,6 +48,10 @@ def loss_of_one_batch(batch, model, criterion, device, symmetrize_batch=False, u
         # loss is supposed to be symmetric
         with torch.cuda.amp.autocast(enabled=False):
             loss = criterion(view1, view2, pred1, pred2) if criterion is not None else None
+            if transport is not None:
+                base_loss, details = loss
+                aux, metrics = transport(view1, view2, pred1, pred2)
+                loss = base_loss + aux, {**details, **metrics}
 
     result = dict(view1=view1, view2=view2, pred1=pred1, pred2=pred2, loss=loss)
     return result[ret] if ret else result

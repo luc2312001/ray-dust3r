@@ -31,6 +31,7 @@ from dust3r.ray_model import AsymmetricCroCo3DRayStereo  # noqa: F401
 from dust3r.datasets import get_data_loader  # noqa
 from dust3r.losses import *  # noqa: F401, needed when loading the model
 from dust3r.inference import loss_of_one_batch  # noqa
+from dust3r.utils.misc import checkpoint_arg_scope
 
 import dust3r.utils.path_to_croco  # noqa: F401
 import croco.utils.misc as misc  # noqa
@@ -46,6 +47,11 @@ def get_args_parser():
     parser.add_argument('--train_criterion', default="ConfLoss(Regr3D(L21, norm_mode='avg_dis'), alpha=0.2)",
                         type=str, help="train criterion")
     parser.add_argument('--test_criterion', default=None, type=str, help="test criterion")
+    parser.add_argument('--transport_cache', help='scene cache directory or parent of scene caches')
+    parser.add_argument('--transport_weight', type=float, default=0., help='validated auxiliary loss weight (0 disables)')
+    parser.add_argument('--transport_start_epoch', type=int, default=40, help='first epoch with the transport loss')
+    parser.add_argument('--transport_gate_tau', type=float, help='optional validated scene-normalized RMSE threshold')
+    parser.add_argument('--transport_gate_power', type=float, default=2.)
 
     # dataset
     parser.add_argument('--train_dataset', required=True, type=str, help="training set")
@@ -91,6 +97,16 @@ def get_args_parser():
 
 
 def train(args):
+    transport = None
+    transport_weight = getattr(args, 'transport_weight', 0.)
+    if not math.isfinite(transport_weight) or transport_weight < 0:
+        raise ValueError('--transport_weight must be nonnegative and finite')
+    if transport_weight:
+        if args.transport_cache is None or args.transport_start_epoch < 0:
+            raise ValueError('Transport requires --transport_cache and a nonnegative --transport_start_epoch')
+        from dust3r.transport.loss import TransportLoss
+        transport = TransportLoss(args.transport_cache, transport_weight, args.transport_gate_tau,
+                                  args.transport_gate_power)
     misc.init_distributed_mode(args)
     global_rank = misc.get_rank()
     world_size = misc.get_world_size()
@@ -120,9 +136,9 @@ def train(args):
     print('Building train dataset {:s}'.format(args.train_dataset))
     #  dataset and loader
     data_loader_train = build_dataset(args.train_dataset, args.batch_size, args.num_workers, test=False)
-    print('Building test dataset {:s}'.format(args.train_dataset))
+    print('Building test dataset {:s}'.format(args.test_dataset))
     data_loader_test = {dataset.split('(')[0]: build_dataset(dataset, args.batch_size, args.num_workers, test=True)
-                        for dataset in args.test_dataset.split('+')}
+                        for dataset in args.test_dataset.split('+') if dataset != '[None]'}
 
     # model
     print('Loading model: {:s}'.format(args.model))
@@ -130,7 +146,7 @@ def train(args):
     print(f'>> Creating train criterion = {args.train_criterion}')
     train_criterion = eval(args.train_criterion).to(device)
     print(f'>> Creating test criterion = {args.test_criterion or args.train_criterion}')
-    test_criterion = eval(args.test_criterion or args.criterion).to(device)
+    test_criterion = eval(args.test_criterion or args.train_criterion).to(device)
 
     model.to(device)
     model_without_ddp = model
@@ -138,7 +154,8 @@ def train(args):
 
     if args.pretrained and not args.resume:
         print('Loading pretrained: ', args.pretrained)
-        ckpt = torch.load(args.pretrained, map_location=device)
+        with checkpoint_arg_scope():
+            ckpt = torch.load(args.pretrained, map_location=device)
         print(model.load_state_dict(ckpt['model'], strict=False))
         del ckpt  # in case it occupies memory
 
@@ -179,8 +196,9 @@ def train(args):
         misc.save_model(args=args, model_without_ddp=model_without_ddp, optimizer=optimizer,
                         loss_scaler=loss_scaler, epoch=epoch, fname=fname, best_so_far=best_so_far)
 
-    best_so_far = misc.load_model(args=args, model_without_ddp=model_without_ddp,
-                                  optimizer=optimizer, loss_scaler=loss_scaler)
+    with checkpoint_arg_scope():
+        best_so_far = misc.load_model(args=args, model_without_ddp=model_without_ddp,
+                                      optimizer=optimizer, loss_scaler=loss_scaler)
     if best_so_far is None:
         best_so_far = float('inf')
     if global_rank == 0 and args.output_dir is not None:
@@ -228,7 +246,7 @@ def train(args):
             model, train_criterion, data_loader_train,
             optimizer, device, epoch, loss_scaler,
             log_writer=log_writer,
-            args=args)
+            args=args, transport=transport if transport is not None and epoch >= args.transport_start_epoch else None)
 
     total_time = time.time() - start_time
     total_time_str = str(datetime.timedelta(seconds=int(total_time)))
@@ -269,7 +287,7 @@ def train_one_epoch(model: torch.nn.Module, criterion: torch.nn.Module,
                     data_loader: Sized, optimizer: torch.optim.Optimizer,
                     device: torch.device, epoch: int, loss_scaler,
                     args,
-                    log_writer=None):
+                    log_writer=None, transport=None):
     assert torch.backends.cuda.matmul.allow_tf32 == True
 
     model.train(True)
@@ -297,7 +315,7 @@ def train_one_epoch(model: torch.nn.Module, criterion: torch.nn.Module,
 
         loss_tuple = loss_of_one_batch(batch, model, criterion, device,
                                        symmetrize_batch=True,
-                                       use_amp=bool(args.amp), ret='loss')
+                                       use_amp=bool(args.amp), ret='loss', transport=transport)
         loss, loss_details = loss_tuple  # criterion returns two values
         loss_value = float(loss)
 

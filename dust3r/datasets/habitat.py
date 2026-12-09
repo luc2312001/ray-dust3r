@@ -53,6 +53,7 @@ class Habitat(BaseStereoViewDataset):
                 camera_pose=camera_pose,  # cam2world
                 camera_intrinsics=intrinsics,
                 dataset='Habitat',
+                scene=scene,
                 label=osp.relpath(data_path, self.ROOT),
                 instance=f"{key}_{view_index}"))
         return views

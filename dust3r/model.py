@@ -10,7 +10,8 @@ import os
 from packaging import version
 import huggingface_hub
 
-from .utils.misc import fill_default_args, freeze_all_params, is_symmetrized, interleave, transpose_to_landscape
+from .utils.misc import (checkpoint_arg_scope, fill_default_args, freeze_all_params, is_symmetrized, interleave,
+                         transpose_to_landscape)
 from .heads import head_factory
 from dust3r.patch_embed import get_patch_embed
 
@@ -27,7 +28,8 @@ assert version.parse(hf_version_number) >= version.parse("0.22.0"), ("Outdated h
 def load_model(model_path, device, verbose=True):
     if verbose:
         print('... loading model from', model_path)
-    ckpt = torch.load(model_path, map_location='cpu')
+    with checkpoint_arg_scope():
+        ckpt = torch.load(model_path, map_location='cpu')
     args = ckpt['args'].model.replace("ManyAR_PatchEmbed", "PatchEmbedDust3R")
     if 'landscape_only' not in args:
         args = args[:-1] + ', landscape_only=False)'
