@@ -1,0 +1,32 @@
+\section{Related Work}
+\label{sec:relevant-work}
+
+% try emphasize the progress from APE to RPE
+% we used to APE, now people move on to RPE
+% also introduce frequency here
+
+
+\textbf{Positional Encodings in Transformers.}
+The attention mechanism is inherently permutation-invariant, treating its input tokens as an unordered set~\cite{transformer}. To recover structural information, transformers require explicit positional encodings. Early approaches~\cite{bert,sam,dino,latentdiffusion,clip,vit} relied on absolute positional encodings~(APE), which add or concatenate fixed or learned positional embeddings to token representations. More recently, the community shifted toward relative positional encodings~(RPE), which model relative positions between token pairs by modifying the attention mechanism. This includes additive attention biases~\cite{tttransformer,trainshort,relpose} and rotary positional encodings~(RoPE)~\cite{rope}, which rotate query and key vectors in a position-dependent manner. RoPE confers translational invariance to transformers and has progressively become the standard positional encoding approach adopted in leading models across diverse domains~\cite{tttransformer,llama,deepseek,visualinstruction,hunyuanvideo,string,2drope}. We propose a RoPE-based positional encoding tailored for multi-view transformers, designed to encode spatial relationships in a manner invariant to arbitrary rigid transformations of the coordinate system.
+
+\noindent\textbf{Multi-view Transformers.}
+Multi-view transformers have emerged as a powerful framework driving progress across a wide range of 3D vision tasks, such as novel-view synthesis~\cite{cat3d,lvsm,lrm,gs-lrm,seva,ac3d,bolt3d} and 3D scene understanding~\cite{input-3d-bias,zerodepth,3dconcept,odin}. These models take as input a set of posed images, where the key challenge is to encode spatial relationships among image patches across views. Existing approaches typically represent camera information as rays~\cite{cat3d,lvsm,seva,zerodepth} or camera matrices~\cite{zero123,input-3d-bias} and concatenate them with input features, analogous to absolute positional encodings (APE). However, these encodings rely on an arbitrary global coordinate system; our method instead ensures $SE(3)$ invariance via relative encoding.
+
+% these methods depend on a fixed world coordinate system, imposing an arbitrary global reference frame that can limit generalization and robustness across diverse scenes. 
+% In contrast, our work aims to develop a positional encoding analogous to relative positional encodings (RPE), enabling invariance to rigid transformations of the global coordinate frame.
+
+\noindent\textbf{Relative Positional Encodings in 3D.}
+Closest to our work are relative positional encodings based on camera poses~\cite{cape,gta,prope,viewrope}. Designed for multi-view transformers, these methods transform attention features using camera pose matrices and ensure invariance to the choice of global coordinate system (see Sec.~\ref{sec:camera-rpe}). Recent work \cite{kaleido,bullettime,viewrope,rerope} also demonstrates that such pose-based relative encodings can be applied to video generation models for camera control. Despite their effectiveness, they cannot adapt to scene geometry or support multi-frequency similarity as in standard RoPE. While some methods~\cite{gta, prope} alleviate this by incorporating standard RoPE on patch indices, such a design breaks uniqueness and is not geometrically grounded across views. In comparison, we propose a ray-based relative positional encoding that naturally supports frequency modulation, ensures uniqueness, and can adapt to the geometry of the underlying 3D scene being observed. Concurrent work~\cite{penc-field} augments standard RoPE with depth, but its generalizability to settings with more than two views is not explored.
+
+
+
+% move thing around between Section 2 and 3.1 preliminaries?
+
+% in section 3
+% introduce notations
+% first list 3 desirable properties
+% analyze PRoPE, it doesn't satisfy
+
+
+
+

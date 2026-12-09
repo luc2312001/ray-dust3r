@@ -1,0 +1,171 @@
+
+\documentclass[10pt,twocolumn,letterpaper]{article}
+
+\usepackage[pagenumbers]{cvpr} %
+
+\usepackage{amssymb}
+\usepackage{pifont}
+
+\usepackage{booktabs}       %
+\usepackage{amsfonts}       %
+\usepackage{nicefrac}       %
+\usepackage{pifont}
+\usepackage{xcolor}         %
+\usepackage{multirow}
+\usepackage{microtype}      %
+\usepackage{graphicx} 
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{wrapfig}
+\usepackage{colortbl}
+\usepackage{leftindex}
+\usepackage{comment}
+\usepackage{url}
+\DeclareMathOperator*{\argmax}{arg\,max}
+\DeclareMathOperator*{\argmin}{arg\,min}
+
+\def\etal{\emph{et al}.}
+\def\check{$\checkmark$}
+
+\newcommand{\myParagraph}[1]{\noindent \textbf{#1}}
+\newcommand{\thinrule}{\specialrule{0.1pt}{0.2pt}{0.2pt}}
+
+\newcommand{\addref}{ {\textcolor{red}{\cite{?,?}}}}
+\newcommand{\addrefs}[1]{ {\textcolor{red}{\cite{#1}}}}
+\newcommand{\C}[2]{C^{#1,#2}} %
+\newcommand{\X}[2]{X^{#1,#2}} %
+\newcommand{\Xgt}[2]{\bar{X}^{#1,#2}} %
+\newcommand{\z}{z}           %
+\newcommand{\zgt}{\bar{z}}   %
+\newcommand{\Z}{\text{norm}} %
+
+\newcommand{\F}{\mathcal{F}} %
+\newcommand{\D}{\mathcal{D}} %
+\newcommand{\lreg}{\ell_{\text{regr}}} %
+\newcommand{\lconf}{\mathcal{L}_{\text{conf}}} %
+
+\newcommand{\N}[3]{\text{NN}_{#3}^{#1,#2}} %
+\newcommand{\M}{\mathcal{M}} %
+
+\newcommand{\G}{\mathcal{G}} %
+\newcommand{\V}{\mathcal{V}} %
+\newcommand{\E}{\mathcal{E}} %
+
+\definecolor{Gray}{gray}{0.85}
+\definecolor{GrayBorder}{gray}{0.65}
+\definecolor{green_cylinder}{rgb}{0.0,0.40,0.0}
+\definecolor{blue_cylinder}{rgb}{0.02,0.05,0.75}
+\definecolor{way_point}{rgb}{0.56,0.0,1.0}
+\newcolumntype{a}{>{\columncolor{GrayBorder}}c}
+
+\newcommand{\bc}[1]{\textcolor{blue}{[bc:#1]}}
+\newcommand{\bct}[1]{\textcolor{blue}{#1}}
+\newcommand{\cw}[1]{\textcolor{red}{[cw:#1]}}
+\newcommand{\diff}[1]{\textcolor{cyan}{[\textbf{outdated diffusion text:} #1]}}
+\newcommand{\vl}[1]{\textcolor{purple}{[VL: #1]}}
+\newcommand{\jr}[1]{\textcolor{orange}{[jr:#1]}}
+\newcommand{\rbt}[1]{\textcolor{magenta}{#1}}
+
+\newcommand{\sw}[1]{\textcolor{brown}{[SW: #1]}}
+
+\newcommand{\duster}{DUSt3R}
+\newcommand{\DUSTER}{\textbf{DUSt3R}}
+\newcommand{\suppl}{appendix} %
+\newcommand{\supplementary}{appendix} %
+\newcommand{\supplvideo}{attached video} %
+
+\newcommand{\uline}[1]{\underline{#1}}
+
+\definecolor{Gray}{gray}{0.90}
+\newcolumntype{a}{>{\columncolor{Gray}}c}
+\newcolumntype{b}{>{\columncolor{white}}c}
+
+\setlength{\abovedisplayskip}{4pt}
+\setlength{\belowdisplayskip}{4pt}
+
+\definecolor{cvprblue}{rgb}{0.21,0.49,0.74}
+\usepackage[pagebackref,breaklinks,colorlinks,citecolor=cvprblue]{hyperref}
+
+\def\paperID{4520} %
+\def\confName{CVPR}
+\def\confYear{2024}
+
+\title{DUSt3R: Geometric 3D Vision Made Easy}
+
+\author{
+Shuzhe Wang$^*$, Vincent Leroy$^\dagger$,  Yohann Cabon$^\dagger$,  Boris Chidlovskii$^\dagger$ and Jerome Revaud$^\dagger$\\
+\quad$^*$Aalto University\quad\quad\quad\quad\quad\quad\quad\quad$^\dagger$Naver Labs Europe\\
+\quad\quad\quad{\tt\small shuzhe.wang@aalto.fi}\quad\quad\quad\quad{\tt\small firstname.lastname@naverlabs.com}
+}
+
+\begin{document}
+
+\twocolumn[{%
+\renewcommand\twocolumn[1][]{#1}%
+\maketitle
+\begin{center}
+    \captionsetup{type=figure}
+    \vspace{-0.7cm}
+    \includegraphics[width=0.75\linewidth,trim=0bp 360bp 0bp 0bp,clip]{figures/dust3r-overview.pdf} \\
+    $\vcenter{\hbox{\resizebox{0.47\linewidth}{!}{\begin{tabular}[c]{@{}c@{}}
+    \includegraphics[width=\linewidth]{figures/quali2.png} \\
+    \includegraphics[width=\linewidth]{figures/quali7.png} \\
+    \includegraphics[width=\linewidth]{figures/quali3.png} \\
+    \end{tabular}}}}$
+    $\vcenter{\hbox{\includegraphics[width=0.5\linewidth]{figures/quali1.png}}}$
+    \\[-0.4cm]
+    \captionof{figure}{
+    \textbf{Overview}: 
+    Given an unconstrained image collection, \ie a set of photographs with unknown camera poses and intrinsics, our proposed method \DUSTER{} outputs a set of corresponding \emph{pointmaps}, 
+    from which we can straightforwardly recover a variety of geometric quantities normally difficult to estimate all at once, such as the camera parameters, pixel correspondences, depthmaps, and fully-consistent 3D reconstruction. 
+    Note that \duster{} also works for a single input image (\eg achieving in this case monocular reconstruction).
+    We also show \textbf{qualitative examples} on the DTU, Tanks and Temples and ETH-3D datasets~\cite{eth3d_bench,tandt_bench,dtu} obtained \textbf{without} known camera parameters. For each sample, from \emph{left} to \emph{right}: input image, colored point cloud, and rendered with shading for a better view of the underlying geometry.
+    }
+    \label{fig:qualiCC}
+\end{center}
+}]
+
+\maketitle
+\begin{abstract}
+\vspace{-.3cm}
+Multi-view stereo reconstruction (MVS) in the wild requires to first estimate the camera parameters e.g. intrinsic and extrinsic parameters. These are usually tedious and cumbersome to obtain, yet they are mandatory to triangulate corresponding pixels in 3D space, which is the core of all best performing MVS algorithms.  
+In this work, we take an opposite stance and introduce \textbf{\duster{}}\footnote[1]{\url{https://dust3r.europe.naverlabs.com}}, a radically novel paradigm for \underline{D}ense and \underline{U}nconstrained \underline{S}tereo \underline{3}D \underline{R}econstruction of arbitrary image collections, i.e. operating without prior information about camera calibration nor viewpoint poses. 
+We cast the pairwise reconstruction problem as a regression of pointmaps, relaxing the hard constraints of usual projective camera models. We show that this formulation smoothly unifies the monocular and binocular reconstruction cases. 
+In the case where more than two images are provided, we further propose a simple yet effective global alignment strategy that expresses all pairwise pointmaps in a common reference frame. 
+We base our network architecture on standard Transformer encoders and decoders, allowing us to leverage powerful pretrained models.  
+Our formulation directly provides a 3D model of the scene as well as depth information, but interestingly, we can seamlessly recover from it, pixel matches, relative and absolute cameras.   
+Exhaustive experiments on all these tasks showcase that the proposed \duster{} can unify various 3D vision tasks and set new SoTAs on monocular/multi-view depth estimation as well as relative pose estimation. 
+In summary, \duster{} makes many geometric 3D vision tasks easy.
+
+
+
+
+
+\end{abstract}
+  
+\input{sec/1_intro}
+\input{sec/2_related}
+\input{sec/3_method}
+\input{sec/4_experiments}
+
+\section{Conclusion}
+We presented a novel paradigm to solve not only 3D reconstruction in-the-wild without prior information about scene nor cameras, but a whole variety of 3D vision tasks as well.
+
+
+
+
+\clearpage
+\newcounter{myc}[part] 
+\renewcommand{\thesection}{\Alph{myc}} %
+\let\osection\section %
+\renewenvironment{section}{\stepcounter{myc}\osection} 
+\maketitlesupplementary
+\input{sec/X_suppl}
+
+
+{\small
+\bibliographystyle{ieee_fullname}
+\bibliography{macros,bib}
+}
+
+\end{document}

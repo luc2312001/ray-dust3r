@@ -1,0 +1,57 @@
+\begin{table*}[h!]
+\begin{center}
+\small
+\renewcommand\arraystretch{1.1}
+\hspace{-3mm}
+\resizebox{0.55\textwidth}{!}{
+\begin{tabular}{lccccccccccc}
+\hline
+\specialrule{1.5pt}{0.5pt}{0.5pt} 
+      &        & \multicolumn{4}{c}{Outdoor} & \multicolumn{6}{c}{Indoor} \\
+\cline{3-12}
+Methods & Train & \multicolumn{2}{c}{DDAD\cite{guizilini203d}} & \multicolumn{2}{c}{KITTI~\cite{geiger13kitti}} & \multicolumn{2}{c}{BONN~\cite{palazzo19refusion}} & \multicolumn{2}{c}{NYUD-v2~\cite{silberman12nyu}} & \multicolumn{2}{c}{TUM~\cite{sturm12benchmark}} \\
+\cline{3-12}
+ &  & Rel$\downarrow$ & $\delta_{1.25}\uparrow$ & Rel$\downarrow$ & $\delta_{1.25}\uparrow$ & Rel$\downarrow$ & $\delta_{1.25} \uparrow$ & Rel$\downarrow$ & $\delta_{1.25}\uparrow$ & $\operatorname{Rel}\downarrow$ & $\delta_{1.25}\uparrow$ \\
+\specialrule{1.5pt}{0.5pt}{0.5pt} 
+DPT-BEiT\cite{dpt}                     &D& 10.70&{\bf 84.63}& 9.45&89.27 &  -&-&{\bf 5.40}&{\bf 96.54}&{\bf 10.45}&{\bf 89.68} \\
+NeWCRFs\cite{newcrf22}                 &D&{\bf 9.59}&82.92 &{\bf 5.43}&{\bf 91.54}&  -&-&    6.22&95.58 &14.63&82.95 \\
+\hline
+Monodepth2~\cite{godard19digging}      &SS& 23.91&75.22 &11.42&86.90 &56.49&35.18 &16.19&74.50 &31.20&47.42\\
+SC-SfM-Learners~\cite{bian22csdepthv2} &SS& 16.92&77.28 &11.83&86.61 &21.11&71.40 &13.79&79.57 &22.29&64.30 \\
+SC-DepthV3~\cite{sun2022scdepthv3}     &SS&{\bf 14.20}&{\bf 81.27}&11.79&86.39 &{\bf 12.58}&{\bf 88.92}&{\bf 12.34}&{\bf 84.80}&{\bf 16.28}&{\bf 79.67}\\
+MonoViT\cite{zhao22monovit}            &SS& - & - &{\bf 09.92}&{\bf 90.01}& - & - & - & - & - & \\
+\hline
+RobustMIX~\cite{ranftl2020robust}   &T& -&- &18.25&76.95 &   -&-     &11.77&90.45 &15.65&{\bf 86.59} \\
+SlowTv~\cite{spencer2023kick}        &T&{\bf 12.63}&79.34 &(6.84)&(56.17)&   -&-     &11.59&87.23 &15.02&80.86 \\ %
+{\bf {\duster } 224-NoCroCo}        &T& 19.63 & 70.03 & 20.10 & 71.21 & 14.44 & 86.00 & 14.51 & 81.06 & 22.14 & 66.26 \\ 
+{\bf {\duster } 224}        &T& 16.32&77.58 &16.97&77.89 &11.05&89.95 &10.28&88.92 &17.61&75.44 \\ 
+{\bf {\duster } 512}    &T& 13.88&81.17 &{\bf 10.74}&{\bf 86.60}&{\bf 8.08}&{\bf 93.56}&{\bf  6.50}&94.09&{\bf 14.17}&79.89 \\ %
+\specialrule{1.5pt}{0.5pt}{0.5pt} 
+\end{tabular}}
+\renewcommand\arraystretch{1.2}
+\setlength{\tabcolsep}{3pt}
+\resizebox{0.45\linewidth}{!}{
+\begin{tabular}{lccccc}
+\hline
+\specialrule{1.5pt}{0.5pt}{0.5pt} 
+\multirow{2}{*}{Methods} & \multicolumn{3}{c}{Co3Dv2~\cite{co3d}} &  & RealEstate10K\\ \cline{2-4} \cline{6-6} %
+                         & RRA@15  & RTA@15 & mAA(30) &  & mAA(30)       \\ \specialrule{1.5pt}{0.5pt}{0.5pt} 
+RelPose~\cite{relpose}               & 57.1    & -      & -       &  & -             \\
+Colmap+SPSG~\cite{superpoint, superglue} & 36.1    & 27.3   & 25.3    &  & 45.2          \\
+PixSfM~\cite{pixsfm}                 & 33.7    & 32.9   & 30.1    &  & 49.4          \\
+PosReg~\cite{posediffusion}          & 53.2    & 49.1   & 45.0    &  & -             \\
+PoseDiffusion ~\cite{posediffusion}  & 80.5    & 79.8   & 66.5    &  & 48.0          \\ \hline
+\bf{\duster \ 512 (w/ PnP)}               & 94.3    & \bf{88.4}   & \bf{77.2}    &  & 61.2          \\
+\bf{\duster \ 512 (w/ GA)}             & \bf{96.2}    & 86.8   & 76.7    &  & \bf{67.7}          \\ \specialrule{1.5pt}{0.5pt}{0.5pt} 
+\end{tabular}}
+\normalsize
+\end{center}
+\vspace{-10pt}
+\caption{\textbf{Left}: Monocular depth estimation on multiple benchmarks. 
+D-Supervised, SS-Self-supervised, T-transfer (zero-shot). 
+(Parentheses) refers to training on the same set.
+\textbf{Right:} Multi-view pose regression on the CO3Dv2~\cite{co3d} and RealEst10K~\cite{realestate10K} with 10 random frames. 
+\label{tab:co3d}
+}
+\label{tab:duster-mde}
+\end{table*}

@@ -1,0 +1,171 @@
+%Shubham's updated thoughts on the structure:
+% Maybe the "general encoding" is better moved to Sec 3?
+% Sec 4: \ours~
+
+% Sec 4.1: Representing Patches via Rays
+% this subsection discusses that the 'position' for each patch is the origin + (predicted) depth + ray direction(s). We can maybe write it in a way that depth=infinity is one solution, but the solution we choose is adding a predicted depth and it is more natural.
+
+% Sec 4.2: Relative Encoding for Multi-view Attention
+% This subsection defines the projection operator and shows how the position encoding matrices are constructed
+
+% Sec 4.3: Incorporating Position Uncertainty
+% This subsection higlights how a predicted sigma can help and how we change the formulation to use the expected Rope matrix, and why it is the right thing
+
+% Sec 4.4: Extension to RGB-D input
+% (maybe a short subsection) -- just describes how the formulation changes to use d for tokens where we know it, and uses sigma=0 for these -- for other tokens, we still predict it
+
+
+\begin{figure*}[t]
+  \centering
+  % \fbox{\rule{0pt}{10cm} \rule{0.95\linewidth}{0pt}}
+  \includegraphics[width=1.0\textwidth]{figs/method_fig_new.png}
+  \caption{\textbf{Overview of \ours.} \textbf{(a)} We encode image patch position as a ray segment $\mathbf{x}=(\mathbf{c},\mathbf{p}^d)$, where $\mathbf{c}$ is the camera center and $\mathbf{p}^d$ is the point at depth $d$ along the ray $r$. We use a linear layer to allow each token to predict the depth $d$ along the ray, thus enabling  \ours{} to adapt to the scene geometry.
+  \textbf{(b)} To ensure $SE(3)$ invariance, we compute the positional encodings using ray positions projected to the query camera frame with $P_i=K_iT_i$, yielding $\tilde{\mathbf{x}}_j=\pi(P_i,\mathbf{x}_j)$.  
+  \textbf{(c)} To model the uncertainty in depth prediction, we also predict an uncertainty $\sigma$, yielding an estimated range between $\mathbf{p}^{d-\sigma}$ and $\mathbf{p}^{d+\sigma}$, and use an analytically computed expected position encoding for the corresponding token.
+}
+  \label{fig:method}
+
+\end{figure*}
+
+\section{\ours~}
+\label{sec:approach}
+
+We propose \ours, a relative positional encoding that satisfies all four desiderata introduced previously for multi-view attention. We begin by defining a ray-based position representation (Sec.~\ref{sec:ours-rays}) and formulate relative encoding via projection onto the query frame (Sec.~\ref{sec:ours-rel}). We then introduce expected RoPE encoding to address depth ambiguity (Sec.~\ref{sec:ours-uncertainty}) and finally show that \ours{} can be implemented efficiently, with runtime comparable to baselines (Sec.~\ref{sec:ours-efficiency}).
+
+
+
+\subsection{Image Patch as Ray Segments}
+\label{sec:ours-rays}
+A common way to represent a patch position in 3D is to use the ray starting from the camera center and passing through the patch center, parameterized by the camera center $\mathbf{c}$ and ray direction $\mathbf{r}$. This representation inherently satisfies the uniqueness property. However, it cannot adapt to the geometry of the observed scene, as it is unaware of the depth to the 3D point being intersected by the ray.
+
+% To address this limitation, we generalize the above representation to $(\mathbf{c}, \mathbf{p}^d)$, where $\mathbf{p}^d$ is the point at depth $d$ along the ray. Under homogeneous coordinates, $\mathbf{r}$ is equivalent to $\mathbf{p^\infty}$. To better capture the (typically unknown) 3D scene geometry, we make the model estimate the depth $d$ of the 3D point intersected by the ray, and define our position representation as a ray segment $\mathbf{x}=(\mathbf{c}, \mathbf{p}^d)$ in homogeneous coordinates in the global frame (see Fig.~\ref{fig:method}~(a)).
+
+
+To address this limitation, we define our position representation as a ray segment in homogeneous coordinates $\mathbf{x}=(\mathbf{c}, \mathbf{p}^d)$, where $\mathbf{p}^d \in \mathbb{P}^3$ is the point where the ray intersects the 3D scene at depth $d$. The ray direction $\mathbf{r}$ is equivalent to $\mathbf{p}^\infty$ (via setting homogeneous term to 0). When a depth map is provided as input, the ray-segment representation can naturally incorporate this information (see Sec.~\ref{sec:broader-app}). In the more common cases where scene geometry is unknown, we make the model estimate the depth $d$ of the 3D point intersected by the ray (see Fig.~\ref{fig:method}~(a)). Specifically, we add a single linear layer to each attention layer to predict the depth $d$. The depth is estimated per-layer; each attention layer now projects input features $\{\tau_i\}$ to compute a depth for each token, which is used to compute the ray encodings. These layers are jointly learned with the model \emph{without any additional supervision}. 
+% In practice, we encode each patch with 3 rays passing through 3 corners of the patch instead of 1 ray to fully encode the patch orientation, but for conciseness we assume one ray per patch in the subsequent discussion.
+
+% \ours~naturally extends to multiview transformers that take known depth maps for certain views as inputs: for example, novel-view synthesis (NVS) where the input images and depths are given. Let $d^{\text{known}}$ be the known depth at the pixel intersecting with the ray being encoded. For tokens with known depth available, we can simply replace the predicted depths $d$ with $d^{\text{known}}$ and set the uncertainty $\sigma$ to $0$, while continue using predicted depth for views without known depth (such as target views in NVS). In comparison, previous camera-based RPE methods cannot easily incorporate depth information at the attention level.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\columnwidth]{figs/apply-attn-eff2.png}
+  \caption{\textbf{Left: Applying \ours~to attention.} We predict per-token depths and uncertainties via a linear projection from features $\mathbf{\tau}$, which are used to compute ray segments. We project the rays with query camera $P_i$, and the computed encodings are applied to $\mathbf{q}, \mathbf{k}, \mathbf{v}$ and $\mathbf{o}$ features.
+  \textbf{Right: Efficiency Analysis.} We compare the runtime of different methods. While \ours \ computes additional encodings and depths, this only results in a marginal overhead (13\% at inference and 4\% at training relative to PRoPE for N=3, with a similar trend for larger N).
+  }
+  \label{fig:apply-attn}
+  \vspace{-3mm}
+\end{figure}
+
+\subsection{Relative Encodings in Query Frame}
+\label{sec:ours-rel}
+The ray representation defined above is in the global coordinate frame. To ensure $SE(3)$ invariance, we compute \ours~encodings in each query token's local frame, as illustrated in Fig.~\ref{fig:method}(b). We first define a projective operator that projects global rays into the query camera frame, and then apply standard RoPE to the projected rays in the query frame to support both invariance and multi-frequency similarity.
+
+\noindent\textbf{Projection onto Query Camera.} 
+% Given the query camera matrix $P_i=K_iT_i=K_i[R_i|\mathbf{t}_i] \in \mathbb{R}^{3\times 4}$ and an arbitrary ray $(\mathbf{c}, \mathbf{p}^d)$, we define the projected ray as:
+% \begin{equation}
+%     \tilde{\mathbf{x}} = \pi(P_i, \mathbf{x}) = (T_i\mathbf{c}, P_i\mathbf{p}^d)
+%     \label{eq:ours-proj}
+% \end{equation}
+% where $T_i\mathbf{c}=[x,y,z]^\intercal$ is the 3D camera center transformed into the query frame. $P_i\mathbf{p}^d=[ud',vd',d']^\intercal$ is the projection of the 3D point $\mathbf{p}^d$ onto query camera. We represent it as pixel coordinate $(u,v)$ and disparity $1/d'$. In this way, we can compactly represent a projected ray $\tilde{\mathbf{x}}$ as a 6D vector.
+Given the query camera matrix $P_i=K_iT_i \in \mathbb{R}^{4\times 4}$ (assuming $K_i, T_i$ are lifted to $4\times 4$) and an arbitrary ray $(\mathbf{c}, \mathbf{p}^d)$, we define the projected ray as:
+\begin{equation}
+    \tilde{\mathbf{x}} = \pi(P_i, \mathbf{x}) = (T_i\mathbf{c}, P_i\mathbf{p}^d)
+    \label{eq:ours-proj}
+\end{equation}
+$T_i\mathbf{c}=[c_x,c_y,c_z,1]^\intercal$ represents the 3D camera center transformed into the query frame. $P_i\mathbf{p}^d=[u,v,1,1/d']^\intercal$ is the projection of the 3D point $\mathbf{p}^d$ onto query camera, where $(u,v)$ is the projected pixel coordinate and $1/d'$ is the disparity. Given the transformed (and normalized) homogeneous coordinates, we compactly represent each projected ray $\tilde{\mathbf{x}}$ as a 6D vector: $[c_x, c_y, c_z, u, v, 1/d']$, which will be used to compute the RoPE encodings.
+
+% where $T_i\mathbf{c}=[x,y,z]^\intercal$ is the 3D camera center transformed into the query frame. $P_i\mathbf{p}^d=[ud',vd',d']^\intercal$ is the projection of the 3D point $\mathbf{p}^d$ onto query camera. We represent it as pixel coordinate $(u,v)$ and disparity $1/d'$. In this way, we can compactly represent a projected ray $\tilde{\mathbf{x}}$ as a 6D vector.
+
+\noindent\textbf{Encodings.}
+Given the projected rays, we apply RoPE (Eq.~\ref{eq:nd-rope}) with multi-frequency similarity. For a fixed query camera $P_i$, we define the \ours~encoding as $\rho_D(\tilde{\mathbf{x}}) = \rho_D(\pi(P_i, \mathbf{x}))$. Similar to GTA, we apply our encodings to query, key, value, and output features (see Fig.~\ref{fig:apply-attn}):
+\begin{equation}
+\begin{aligned}
+&\text{Attn}^{\text{ours}}(\mathbf{q}_i, \{\mathbf{k}_j,\mathbf{v}_j\}) =\\
+\quad \rho_D(\tilde{\mathbf{x}}_i)&\text{Attn}(\rho_D(\tilde{\mathbf{x}}_i)^\intercal \mathbf{q}_i, 
+    \{\rho_D(\tilde{\mathbf{x}}_j)^{-1}\mathbf{k}_j, 
+    \rho_D(\tilde{\mathbf{x}}_j)^{-1}\mathbf{v}_j\})
+\end{aligned}
+\label{eq:ours-apply}
+\end{equation}
+We can show that the above attention expands to the form: 
+\begin{equation}
+   \frac{\sum_j\exp(q_i^\intercal\rho_D(\tilde{\mathbf{x}}_i-\tilde{\mathbf{x}}_j)k_j)~\rho_D(\tilde{\mathbf{x}}_i- \tilde{\mathbf{x}}_j)v_j}{\sum_j\exp(q_i^\intercal\rho_D(\tilde{\mathbf{x}}_i-\tilde{\mathbf{x}}_j)k_j)}
+\label{eq:ours-attn}
+\end{equation}
+which depends only on the relative positions $\tilde{\mathbf{x}}_i-\tilde{\mathbf{x}}_j$ in the query frame, ensuring $SE(3)$ invariance.
+% \ours~encoding is coupled with query camera, so we can efficiently apply encodings and perform attention for each query camera (see Appendix.~\ref{supp:implement} for details).
+
+
+% \textbf{Relative Operator}
+% After projecting rays into the same query frame, we can simply compute relative positions as euclidean difference. For query ray $\mathbf{x_i}$ and key ray $\mathbf{x_j}$, we define:
+% \begin{equation}
+% \begin{aligned}
+%     \text{Rel}(\mathbf{x}_i, \mathbf{x}_j) &= \tilde{\mathbf{x}}_1 - \tilde{\mathbf{x}}_2\\
+%     &=(T_i\mathbf{c}_i- T_i\mathbf{c}_j, P_i\mathbf{p}^d_i - P_i\mathbf{p}^d_j)
+% \end{aligned}
+% \label{eq:ours-rel}
+% \end{equation}
+
+% \textbf{\ours~Attention Version 2}
+% We define the \ours~multiview attention as a function of features and relative positions defined above:
+% \begin{equation}
+% \begin{aligned}
+%    &\text{Attn}^{\text{ours}}(\mathbf{q}_i, \{\mathbf{k}_j,\mathbf{v}_j\}, \text{Rel}(\mathbf{x}_i, \mathbf{x}_j)) =\\
+%    &\frac{\sum_j\exp(q_i^\intercal\rho(\text{Rel}(\mathbf{x}_i, \mathbf{x}_j))k_j)~\rho(\text{Rel}(\mathbf{x}_i, \mathbf{x}_j))v_j}{\sum_j\exp(q_i^\intercal\rho(\text{Rel}(\mathbf{x}_i, \mathbf{x}_j))k_j)}
+% \end{aligned}
+% \label{eq:ours-attn}
+% \end{equation}
+% where $\rho=\rho_D$ is the RoPE encoding defined in Eq.\ref{eq:nd-rope}.
+
+
+
+% The frustum representation is in each token's local camera frame. Given a query image patch $r_i$ and a key image patch $r_j$, we define their relative frustum in the coordinate of the query token's camera frame to ensure invariance to $SE(3)$ transformations:
+
+% where $T_{ji}$ is the relative transformation between the coordinate frames of two patches. Notably, the transformed direction $T_{ji}d^\infty_{m,j}$ needs to be normalized to unit length. The relative frustum defined above can be interpreted as the difference between camera centers, coupled with differences between directions of corresponding rays across two image patches, which are fully grounded in the 3D geometry in the query frame.
+
+% Given a fixed query image patch $r_i$ and key image patches $\{r_j\}$ with corresponding features $q_i, \{k_j, v_j\} \in \mathbb{R}^D$, we define \ours~encodings for query and key tokens separately: 
+% Similar to PRoPE, we apply $(Enc^q)^\intercal$ to the query features, $(Enc^k)^{-1}$ to key and value features, and finally transform the attention output by $Enc^q$. The attention output for a fixed query patch $r_i$ takes the form:
+
+% We apply the above encoding for every attention layer. 
+% Since the above attention only depends on the relative positions (and features), \ours~enables the transformer models to be invariant to the choice of global coordinate. Notably, the RoPE encoding in Eq.~\ref{eq:ours-enc} naturally supports multiple rotational frequencies, improving the model's sensitivity to subtle geometric cues.
+
+\subsection{Modeling Uncertainty via Expected RoPE}
+\label{sec:ours-uncertainty}
+\ours~position representation relies on the predicted depth along the rays (Sec.~\ref{sec:ours-rays}). This prediction is only an approximation, and can lead to noisy RoPE encoding, especially for the components where the frequency $\omega$ is high. To alleviate this issue, we predict an uncertainty value $\sigma$ along with each depth $d$. 
+As shown in Fig.~\ref{fig:method} (c), this yields a ray segment bounded by two points: $\mathbf{x}^{\text{min}}=(\mathbf{c}, \mathbf{p}^{d-\sigma}),~\mathbf{x}^{\text{max}}=(\mathbf{c}, \mathbf{p}^{d+\sigma})$. Instead of using RoPE on a single position, we propose an expected RoPE encoding $\mathbb{E}_{\tilde{\mathbf{x}}}[\rho_D(\tilde{\mathbf{x}})]$, over the distribution of $\tilde{\mathbf{x}}$.
+% assuming projected position $\tilde{\mathbf{x}}$ follows a uniform distribution ranging from $\tilde{\mathbf{x}}^{\text{min}}$ to $\tilde{\mathbf{x}}^{\text{max}}$:
+\begin{equation}
+    \mathbb{E}_{\tilde{\mathbf{x}}}[\rho_D(\tilde{\mathbf{x}})] = \oplus_{f=1}^{D/2C} \oplus_{c=1}^{C} \mathbb{E}_{x_c}[e^{i\omega_fx_c}]
+    \label{eq:ours-expected-rope}
+\end{equation}
+We assume the projected position $\tilde{\mathbf{x}}$ follows a uniform distribution ranging from $\tilde{\mathbf{x}}^{\text{min}}$ to $\tilde{\mathbf{x}}^{\text{max}}$, i.e., for each component of the ray, $x_c\sim U(x^{\text{min}}, x^{\text{max}})$. We can analytically compute its expected RoPE encoding using the equation below (see Appendix Sec. \ref{supp:implement-expected} for details):
+\begin{equation}
+\begin{aligned}
+    \mathbb{E}_{x_c}
+    [e^{i\omega x_c}]
+    &= \frac{\int_{x^\text{min}}^{x^{\text{max}}} e^{i\omega x_c}dx_c}{x^{\text{max}}-x^{\text{min}}} = \frac{e^{i\omega x^{\text{max}}}-e^{i\omega x^{\text{min}}}}{i\omega(x^{\text{max}}-x^{\text{min}})}
+\end{aligned}    
+\label{eq:expected-rope-uniform}
+\end{equation}
+For deterministic components (e.g., camera centers) where $x^{\text{min}}=x^{\text{max}}$, the expectation reduces to regular RoPE. For positions with larger uncertainty, the expected rotation is `smoothed out' as $x^{\text{max}}-x^{\text{min}}$ increases. The expected RoPE naturally maintains the relative positions when multiplied in attention (assuming positions are independent):
+\begin{equation}
+    \mathbb{E}_{\tilde{\mathbf{x}}_i}[\rho_D(\tilde{\mathbf{x}}_i)]\mathbb{E}_{\tilde{\mathbf{x}}_j}[\rho_D(\tilde{\mathbf{x}}_j)]^{-1}
+    = \mathbb{E}_{\tilde{\mathbf{x}}_i,\tilde{\mathbf{x}}_j}[\rho_D(\tilde{\mathbf{x}}_i-\tilde{\mathbf{x}}_j)]
+    \label{eq:expected-rope-relative}
+\end{equation}
+By modeling uncertainty with expected RoPE, we can produce stable yet geometrically-aware encodings even when predicted depths are approximate. 
+
+
+% \subsection{Extension to Known Depths}
+% \label{sec:ours-rgbd}
+% \ours~naturally extends to multiview transformers that take known depth maps for certain views as inputs: for example, novel-view synthesis (NVS) where the input images and depths are given. Let $d^{\text{known}}$ be the known depth at the pixel intersecting with the ray being encoded. For tokens with known depth available, we can simply replace the predicted depths $d$ with $d^{\text{known}}$ and set the uncertainty $\sigma$ to $0$, while continue using predicted depth for views without known depth (such as target views in NVS). In comparison, previous camera-based RPE methods cannot easily incorporate depth information at the attention level.
+
+
+\subsection{Applying \ours \ Efficiently}
+\label{sec:ours-efficiency}
+While the proposed encodings depends on the query camera, we can efficiently implement it via grouping the attention computation by query view. For each query view, we first compute the corresponding encodings, then perform attention between the query tokens in the current view and all key/value tokens. Because in modern transformers, attention is almost always bottlenecked by the total number of tokens—which remains unchanged—this grouping adds negligible overhead (see Appendix Sec. \ref{supp:implement}).
+
+We benchmark the runtime of \ours \ against regular 2D RoPE \cite{2drope} and PRoPE \cite{prope}. We use the same LVSM setting as in Sec. \ref{sec:exp-nvs}, and summarize results in Fig. \ref{fig:apply-attn}. Despite the query-dependent encodings and depth prediction, \ours's efficiency remains \textit{highly comparable} to the baseline methods, across various number of views $N$. For example, with $N=3$ (which is the default setting in Sec. \ref{sec:exp-nvs}), \ours{} results in a marginal 4\% overhead at training and 13\% at inference when compared to PRoPE. Notably, \ours \ is also compatible with acceleration methods such as KV-caching \cite{pope2023efficiently-kvcache} and FlashAttention \cite{flashattention}.
+
+
+

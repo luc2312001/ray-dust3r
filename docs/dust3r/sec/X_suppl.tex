@@ -1,0 +1,326 @@
+\begin{figure}
+    \centering
+    \includegraphics[width=\linewidth]{figures/qualitatives/116.jpg}
+    \caption{\textbf{Example of 3D reconstruction} of an unseen MegaDepth scene from two images (top-left).
+    Note this is the \textbf{raw output} of the network, \ie we show the output depthmaps (top-center, see \cref{eq:depthmap}) and confidence maps (top-right), as well as two different viewpoints on the colored pointcloud (middle and bottom). 
+    Camera parameters are recovered from the raw pointmaps, see~\cref{ssec:postproc} in the main paper.
+    \duster{} handles strong viewpoint and focal changes without apparent problems}
+    \label{fig:megadepth_1}
+\end{figure}
+
+\begin{figure}
+    \centering
+    \includegraphics[width=\linewidth]{figures/qualitatives/31.jpg}    
+    \caption{\textbf{Example of 3D reconstruction} of an unseen MegaDepth~\cite{megadepth} scene from two images only.
+    Note this is the \textbf{raw output} of the network, \ie we show the output depthmaps (top-center) and confidence maps (top-right), as well as different viewpoints on the colored pointcloud (middle and bottom). 
+    Camera parameters are recovered from the raw pointmaps, see~\cref{ssec:postproc} in the main paper.
+    \duster{} handles strong viewpoint and focal changes without apparent problems}
+    \label{fig:megadepth_2}
+\end{figure}
+
+\begin{figure*}
+    \centering
+    \includegraphics[width=0.9\linewidth]{figures/cambridge_7scenes/duster_cambridge.jpg}
+    \caption{\textbf{Example of 3D reconstruction} from two images only of unseen scenes, namely KingsCollege(Top-Left), OldHospital (Top-Middle), StMarysChurch(Top-Right), ShopFacade(Bottom-Left), GreatCourt(Bottom-Right).
+    Note this is the \textbf{raw output} of the network, \ie we show new viewpoints on the colored pointclouds. 
+    Camera parameters are recovered from the raw pointmaps, see~\cref{ssec:postproc} in the main paper.}
+    \label{fig:cambridge}
+\end{figure*}
+
+\begin{figure*}
+    \centering
+    \includegraphics[width=\linewidth]{figures/cambridge_7scenes/duster_7scenes_hlayout.jpg}
+    \caption{\textbf{Example of 3D reconstruction} from two images only of unseen scenes, namely Chess, Fire, Heads, Office (Top-Row), Pumpkin, Kitchen, Stairs (Bottom-Row).
+    Note this is the \textbf{raw output} of the network, \ie we show new viewpoints on the colored pointclouds. 
+    Camera parameters are recovered from the raw pointmaps, see~\cref{ssec:postproc} in the main paper.}
+    \label{fig:7scenes}
+\end{figure*}
+
+\begin{figure*}
+    \centering
+    $\vcenter{\hbox{
+    \resizebox{0.49\linewidth}{!}{
+    \begin{tabular}{@{}l@{}}
+    \includegraphics[width=1\linewidth]{figures/qualitatives/motorcycle.jpg}\\[2cm]
+    \includegraphics[width=1\linewidth]{figures/qualitatives/bench.jpg}\\[2cm]
+    \includegraphics[width=1\linewidth]{figures/qualitatives/stopsign.jpg}
+    \end{tabular}
+    }}}$
+    $\vcenter{\hbox{
+    \includegraphics[width=0.49\linewidth]{figures/qualitatives/toaster.jpg}
+    }}$
+    \caption{\textbf{Examples of 3D reconstructions from nearly opposite viewpoints}.
+        For each of the 4 cases (motorcycle, toaster, bench, stop sign), we show the two input images (top-left) and the \textbf{raw output} of the network: output depthmaps (top-center) and confidence maps (top-right), as well as two different views on the colored point-clouds (middle and bottom). 
+        Camera parameters are recovered from the raw pointmaps, see~\cref{ssec:postproc} in the main paper.
+        \duster{} handles drastic viewpoint changes without apparent issues, even when there is almost no overlapping visual content between images, \eg for the stop sign and motorcycle.
+        Note that these example cases are \emph{not} cherry-picked; they are randomly chosen from the set of unseen CO3D\_v2 sequences. Please refer to the \href{https://dust3r.europe.naverlabs.com}{video} for animated visualizations.
+    }
+    \label{fig:opposite}
+\end{figure*}
+
+
+\begin{figure*}
+    \centering
+    \includegraphics[width=0.8\linewidth]{figures/qualitatives/realestate3.jpg}
+    \caption{Reconstruction example from 4 random frames of a RealEstate10K indoor sequence, after global alignment.
+    On the left-hand side, we show the 4 input frames, and on the right-hand side the resulting point-cloud and the recovered camera intrinsics and poses.}
+    \label{fig:realestate}
+\end{figure*}
+
+\clearpage
+\section*{Appendix}
+
+This \supplementary{} provides additional details and qualitative results of \duster{}. We first present in~\cref{sec:quali} qualitative pairwise predictions of the presented architecture on challenging real-life datasets. This section also contains the description of the video accompanying this material. We then propose an extended related works in~\cref{sec:suprel}, encompassing a wider range of methodological families and geometric vision tasks. \cref{sec:mvpose} provides auxiliary ablative results on multi-view pose estimation, that did not fit in the main paper. We then report in~\cref{sec:visloc} results on an experimental visual localization task, where the camera intrinsics are unknown. 
+Finally, we details the training and data augmentation procedures in~\cref{sec:training_details}.
+
+\section{Qualitative results}
+\label{sec:quali}
+
+\paragraph{Point-cloud visualizations.}
+We present some visualization of \duster{}'s pairwise results in \cref{fig:megadepth_1,fig:megadepth_2,fig:cambridge,fig:7scenes,fig:opposite}.
+Note these scenes were never seen during training and were not cherry-picked.
+Also, we did not post-process these results, except for filtering out low-confidence points (based on the output confidence) and removing sky regions for the sake of visualization, \ie these figures accurately represent the raw output of \duster{}.
+Overall, the proposed network is able to perform highly accurate 3D reconstruction from just two images.
+In \cref{fig:realestate}, we show the output of \duster{} after the global alignment stage. In this case, the network has processed all pairs of the 4 input images, and outputs 4 spatially consistent pointmaps along with the corresponding camera parameters.
+
+Note that, for the case of image sequences captured with the same camera, we never enforce the fact that camera intrinsics must be identical for every frame, \ie all intrinsic parameters are optimized independently.
+This remains true for all results reported in this \supplementary{} and in the main paper, \eg on multi-view pose estimation with the CO3Dv2~\cite{co3d} and RealEstate10K~\cite{realestate10K} datasets.
+
+\myParagraph{Supplementary Video.}
+We attach to this \supplementary{} a video showcasing the different steps of \duster{}.
+In the video, we demonstrate dense 3D reconstruction from a small set of raw RGB images, without using any ground-truth camera parameters (\ie unknown intrinsic and extrinsic parameters). 
+We show that our method can seamlessly handle monocular predictions, and is able to perform reconstruction and camera pose estimation in extreme binocular cases, where the cameras are facing each other. In addition, we show some qualitative reconstructions of rather large scale scenes from the ETH3D dataset~\cite{eth3d}.
+
+
+
+
+\section{Extended Related Work}
+\label{sec:suprel}
+
+For the sake of exposition, Section 2 of the main paper covered only some (but not all) of the most related works. Because this work covers a large variety of geometric tasks, we complete it in this section with a few equally important topics. 
+
+\myParagraph{Implicit Camera Models.}
+In our work, we do not explicitly output camera parameters.
+Likewise, there are several works aiming to express 3D shapes in a canonical space that is not directly related to the input viewpoint. 
+Shapes can be stored as occupancy in regular grids~\cite{3dr2n2, divandimp, pix2vox, pix2vox++,matryoshkanet,wang21multiview,shi21_3dretr}, octree structures~\cite{ogn}, collections of parametric surface elements~\cite{atlasnet}, point clouds encoders~\cite{densepcr,3dlmnet,psgn}, free-form deformation of template meshes~\cite{image2mesh} or per-view depthmaps~\cite{li18}. 
+While these approaches arguably perform classification and not actual 3D reconstruction~\cite{tatarchenko19}, all-in-all, they work only in very constrained setups, usually on ShapeNet~\cite{shapenet} and have trouble generalizing to natural scenes with non object-centric views~\cite{photoba}. The question of how to express a complex scene with several object instances in a single canonical frame had yet to be answered: in this work, we also express the reconstruction in a canonical reference frame, but thanks to our scene representation (pointmaps), we still preserve a relationship between image pixels and the 3D space, and we are thus able to perform 3D reconstruction consistently.
+
+\myParagraph{Dense Visual SLAM.} 
+In visual SLAM, early works on dense 3D reconstruction and ego-motion estimation utilized active depth sensors~\cite{newcombe11dtam,deeptam,demon}.
+Recent works on dense visual SLAM from RGB video stream are able to produce high-quality depth maps and camera trajectories 
+\cite{bloesch18codeslam, czarnowski20-deepfactors, Sun_2020_CVPR, cnn-slam, teed21droid-slam, smith2023flowcam}, but they inherit the traditional limitations of SLAM, \eg noisy predictions, drifts and outliers in the pixel correspondences. 
+To make the 3D reconstruction more robust, R3D3~\cite{r3d3} 
+jointly leverages jointly multi-camera constraints and monocular depth cues. Most recently, GO-SLAM~\cite{Zhang_2023_ICCV} proposed real-time global pose optimization by considering the complete history of input frames and continuously aligning all poses that enables instantaneous loop closures and correction of global structure.
+Still, all SLAM methods assume that the input consists of a sequence of closely related images, \eg with identical intrinsics, nearby camera poses and small illumination variations.
+In comparison, our approach handles completely unconstrained image collections.
+
+\myParagraph{3D reconstruction from implicit models} has undergone significant advancements, largely fueled by the integration of neural networks~\cite{nerf, nerfingmvs, deepsdf, monosdf, dist}. Earlier approaches~\cite{niemeyer2020differentiable, dist, deepsdf} utilize Multi-Layer Perceptron (MLP) to generate continuous surface outputs with only posed RGB images. Innovations like Nerf~\cite{nerf} and its follow-ups ~\cite{nerf++, gnerf, wang2021neus, co3d, NeO360, Nerf-in-wild} have pioneered density-based volume rendering to represent scenes as continuous 5D functions for both occupancy and color,  showing exceptional ability in synthesizing novel views of complex scenes. To handle large-scale scenes, recent approaches ~\cite{guo2022neural, monosdf, zhu2022nice, zhu2023nicer} introduce geometry priors to the implicit model, leading to much more detailed reconstructions. %
+In contrast to the implicit 3D reconstruction, our work focuses on the explicit 3D reconstruction and showcases that the proposed \duster{} can not only have detailed 3D reconstruction but also provide rich geometry for multiple downstream 3D tasks.
+
+
+\myParagraph{RGB-pairs-to-3D} takes its roots in two-view geometry~\cite{2003multiple} and is considered as a stand-alone task or an intermediate step towards the multi-view reconstruction. This process typically involves estimating a dense depth map and determining the relative camera pose from two different views. Recent learning-based approaches formulate this problem either as pose and monocular depth regression~\cite{zhou2017unsupervised, yin2018geonet, ranjan2019competitive} or pose and stereo matching~\cite{demon, tang2018ba, deepv2d, wang2021deep, zhao23geofill}. The ultimate goal is to achieve 3D reconstruction from the predicted geometry~\cite{agarwala22plainformers}. In addition to reconstruction tasks, learning from two views also gives an advance in unsupervised pretraining; the recently proposed CroCo~\cite{croco,croco_v2} introduces a pretext task of cross-view completion from a large set of image pair to learn 3D geometry from unlabeled data and to apply this learned implicit representation to various downstream 3D vision tasks. Our method draws inspiration from the CroCo pipeline, but diverges in its application. Instead of focusing on model pretraining, our approach leverages this pipeline to directly generate 3D pointmaps from the image pair. In this context, the depth map and camera poses are only by-products in our pipeline. 
+
+
+
+
+
+
+\section{Multi-view Pose Estimation}
+\label{sec:mvpose}
+We include additional results for the multi-view pose estimation task from the main paper (in Sec.~4.2). 
+Namely, we compute the pose accuracy for a smaller number of input images (they are randomly selected from the entire test sequences).
+\cref{tab:multiview2} reports our performance and compares with the state of the art.
+Numbers for state-of-the-art methods are borrowed from the recent PoseDiffusion~\cite{posediffusion} paper's tables and plots, hence some numbers are only approximate.
+Our method consistently outperforms all other methods on the CO3Dv2 dataset by a large margin, even for small number of frames.
+As can be observed in \cref{fig:opposite} and in the \supplvideo{}, \duster{} handles opposite viewpoints (\ie nearly 180$^\circ$ apart) seemingly without much troubles.
+In the end, \duster{} obtains relatively stable performance, regardless of the number of input views.
+When comparing with PoseDiffusion~\cite{posediffusion} on RealEstate10K, we report performances with and without training on the same dataset.
+Note that \duster{}'s training data include a small subset of CO3Dv2 (we used 50 sequences for each category, \ie less than 7\% of the full training set) but \emph{no data} from RealEstate10K whatsoever.
+
+An example of reconstruction on RealEstate10K is shown in~\cref{fig:realestate}.
+Our network outputs a consistent pointcloud despite wide baseline viewpoint changes between the first and last pairs of frames.
+
+
+
+\begin{table}[h] \centering
+\small
+\resizebox{1\linewidth}{!}{
+\setlength{\tabcolsep}{2pt}
+\begin{tabular}{lcccccc}
+\hline
+\specialrule{1.5pt}{0.5pt}{0.5pt}
+\multirow{2}{*}{Methods} & \multirow{2}{*}{N Frames} & \multicolumn{3}{c}{Co3Dv2~\cite{co3d}} &  & RealEstate10K~\cite{realestate10K}\\ \cline{3-5} \cline{7-7}
+                       &  & RRA@15  & RTA@15 & mAA(30) &  & mAA(30)       \\ \specialrule{1.5pt}{0.5pt}{0.5pt}
+COLMAP+SPSG     & 3 &  $\sim$22  &  $\sim$14    &  $\sim$15    &  &    $\sim$23        \\
+PixSfM     & 3 &  $\sim$18  &  $\sim$8    &  $\sim$10    &  &    $\sim$17        \\
+Relpose     & 3 &  $\sim$56  &  -    &  -    &  &    -        \\
+PoseDiffusion     & 3 &  $\sim$75  &  $\sim$75    &  $\sim$61    &  &   -\ ($\sim$77)        \\
+\bf{\duster \ 512}     & 3 & 95.3    & \bf{88.3}   & \bf{77.5}    &  & \bf{69.5}         \\
+\specialrule{1.5pt}{0.5pt}{0.5pt}
+COLMAP+SPSG     & 5 &  $\sim$21  &  $\sim$17    &  $\sim$17    &  &    $\sim$34        \\
+PixSfM     & 5 &  $\sim$21  &  $\sim$16    &  $\sim$15    &  &    $\sim$30        \\
+Relpose     & 5 &  $\sim$56  &  -    &  -    &  &    -        \\
+PoseDiffusion     & 5 &  $\sim$77  &  $\sim$76    &  $\sim$63    &  &    -\ ($\sim$78)        \\
+\bf{\duster \ 512}     & 5 & 95.5    & 86.7   & 76.5    &  & 67.4          \\
+\specialrule{1.5pt}{0.5pt}{0.5pt}
+COLMAP+SPSG     & 10 &  31.6  &  27.3    &  25.3    &  &    45.2        \\
+PixSfM     & 10 &  33.7  &  32.9    &  30.1    &  &   49.4        \\
+Relpose     & 10 &  57.1  &  -    &  -    &  &    -        \\
+PoseDiffusion     & 10 &  80.5  &  79.8    &  66.5    &  &    48.0 ($\sim$80)        \\
+\bf{\duster \ 512}     & 10 & \bf{96.2}    & 86.8   & 76.7    &  & 67.7          \\ \specialrule{1.5pt}{0.5pt}{0.5pt}
+\end{tabular}
+}
+\caption{Comparison with the state of the art for multi-view pose regression on the CO3Dv2~\cite{co3d} and RealEstate10K~\cite{realestate10K} with 3, 5 and 10 random frames. 
+(Parentheses) indicates results obtained after training on RealEstate10K.
+In contrast, we report results for \duster{} after global alignment \emph{without} training on RealEstate10K.
+\label{tab:multiview2}}
+\normalsize
+\end{table}
+
+
+\section{Visual localization}
+\label{sec:visloc}
+
+We include additional results of visual localization on the 7-scenes and Cambridge-Landmarks datasets~\cite{7scenes,cambridge}.
+Namely, we experiment with a scenario where the focal parameter of the querying camera is unknown.
+In this case, we feed the query image and a database image into \duster{}, and get an un-scaled 3D reconstruction.
+We then scale the resulting pointmap according to the ground-truth pointmap of the database image, and extract the pose as described in~\cref{ssec:postproc} of the main paper.
+\cref{tab:vl_suppl} shows that this method performs reasonably well on the 7-scenes dataset, where the median translation error is on the order of a few centimeters.
+On the Cambridge-Landmarks dataset, however, we obtain considerably larger errors. 
+After inspection, we find that the ground-truth database pointmaps are sparse, which prevents any reliable scaling of our reconstruction.
+On the contrary, 7-scenes provides dense ground-truth pointmaps.
+We conclude that further work is necessary for "in-the-wild" visual-localization with unknown intrinsics.
+
+\begin{table*}[t!] 
+\begin{center}
+\small
+\renewcommand\arraystretch{1.2}
+\resizebox{1.0\textwidth}{!}{
+\setlength{\tabcolsep}{2pt}
+
+\begin{tabular}{llcccccccccccccc}
+\specialrule{1.5pt}{0.5pt}{0.5pt} 
+\multicolumn{2}{l}{\multirow{2}{*}{Methods}} & GT & \multicolumn{7}{c}{7Scenes (Indoor)~\cite{7scenes}}                                              &  & \multicolumn{5}{c}{Cambridge (Outdoor)~\cite{cambridge}}                       \\ \cline{4-10} \cline{12-16} 
+\multicolumn{2}{l}{} & Focals & Chess     & Fire      & Heads     & Office    & Pumpkin   & Kitchen   & Stairs    &  & S. Facade & O. Hospital & K. College & St.Mary’s & G. Court   \\ 
+\specialrule{1pt}{0pt}{0pt} 
+&{\bf \duster \ 512 from 2D-matching}              & $\checkmark$ & 3/0.97 & 3/0.95 & 2/1.37 & \textbf{3}/1.01 & \textbf{4}/1.14 & 4/1.34 & 11/2.84 &  & 6/0.26 & 17/0.33   & \textbf{11/0.20}& \textbf{7/0.24} & 38/0.16  \\
+\hline
+&{\bf \duster \ 512 from scaled rel-pose}              & $\times$ & 5/1.08 & 5/1.18 & 4/1.33 & 6/1.05 & 7/1.25 & 6/1.37 & 26/3.56 &  & 64/0.97 & 151/0.88   & 102/0.88 & 79/1.46 & 245/1.08  \\ \specialrule{1.5pt}{0.5pt}{0.5pt} 
+\end{tabular}
+}
+
+\caption{Absolute camera pose on 7Scenes~\cite{7scenes} (top 1 image) and Cambridge-Landmarks~\cite{cambridge} (top 20 images) datasets. We report the median translation and rotation errors ($cm/ ^{\circ}$).}
+\label{tab:vl_suppl}
+\normalsize
+\end{center}
+\end{table*}
+
+
+
+        
+    
+
+
+\section{Training details}
+\label{sec:training_details}
+\subsection{Training data}
+
+\myParagraph{Ground-truth pointmaps.}
+Ground-truth pointmaps $\Xgt{1}{1}$ and $\Xgt{2}{1}$ for images $I^1$ and $I^2$, respectively, from Eq.~(2) in the main paper are obtained from the ground-truth camera intrinsics $K_1, K_2\in\mathbb{R}^{3\times 3}$, camera poses $P_1, P_2\in\mathbb{R}^{3\times 4}$ and depthmaps $D_1,D_2\in\mathbb{R}^{W\times H}$.
+Specifically, we simply project both pointmaps in the reference frame of $P_1$:
+\begin{align}
+ \Xgt{1}{1} & = K_1^{-1} ([U;V;\mathbf{1}]\cdot D_1) \\
+ \Xgt{2}{1} & = P_1 P_2^{-1} h\left( \Xgt{2}{2} \right) \nonumber \\
+            & = P_1 P_2^{-1} h\left( K_2^{-1} ([U;V;\mathbf{1}]\cdot D_2) \right),
+\end{align}
+where $X\cdot Y$ denotes element-wise multiplication, $U,V \in \mathbb{R}^{W \times H}$ are the $x,y$ pixel coordinate grids and $h$ is the mapping to homogeneous coordinates, see Eq.~(1) of the main paper.
+
+\myParagraph{Relation between depthmaps and pointmaps.}
+As a result, the depth value $D^1_{i,j}$ at pixel $(i,j)$ in image $I^1$ can be recovered as
+\begin{equation}
+  D^1_{i,j} = \Xgt{1}{1}_{i,j,2}.
+  \label{eq:depthmap}
+\end{equation}
+Therefore, all depthmaps displayed in the main paper and this \supplementary{} are straightforwardly extracted from \duster{'s} output as $\X{1}{1}_{:,:,2}$ and $\X{2}{2}_{:,:,2}$ for images $I^1$ and $I^2$, respectively.
+
+\myParagraph{Dataset mixture.}
+\duster{} is trained with a mixture of eight datasets:
+Habitat~\cite{Savva_2019_ICCV}, ARKitScenes~\cite{arkitscenes}, MegaDepth~\cite{megadepth}, Static Scenes 3D~\cite{robust_mvd}, Blended MVS~\cite{blendedMVS}, ScanNet++~\cite{scannet++}, CO3Dv2~\cite{co3d} and Waymo~\cite{Sun_2020_CVPR}. These datasets feature diverse scene types: indoor, outdoor, synthetic, real-world, object-centric, etc. 
+Table~\ref{tab:dataset_mix} shows the number of extracted pairs in each datasets, which amounts to 8.5M in total. 
+
+
+\label{ssec:training}
+\myParagraph{Data augmentation.} 
+We use standard data augmentation techniques, namely random color jittering and random center crops, the latter being a form of focal augmentation. 
+Indeed, some datasets are captured using a single or a small number of camera devices, hence many images have practically the same intrinsic parameters.
+Centered random cropping thus helps in generating more focals.
+Crops are centered so that the principal point is always centered in the training pairs.
+At test time, we observe little impact on the results when the principal point is not exactly centered. %
+During training, we also systematically feed each training pair $(I^1,I^2)$ 
+as well as its inversion $(I^2,I^1)$ to help generalization.
+Naturally, tokens from these two pairs do not interact.
+
+
+\subsection{Training hyperparameters}
+\label{sup:implem_details}
+
+We report the detailed hyperparameter settings we use for training \duster{} in Table~\ref{tab:training_step234}.
+
+   
+\begin{table*}[]
+    \centering
+    \resizebox{\linewidth}{!}{
+    \begin{tabular}{l@{\hskip 1.0cm}l@{\hskip 0.8cm}l@{\hskip 0.8cm}l}
+    \specialrule{1.5pt}{0.5pt}{0.5pt} 
+    Hyperparameters & low-resolution training & high-resolution training & DPT training \\
+    \midrule
+    Prediction Head & Linear & Linear & DPT\cite{dpt} \\
+    \midrule
+    Optimizer & AdamW~\cite{adamw} & AdamW~\cite{adamw} & AdamW~\cite{adamw} \\
+    Base learning rate & 1e-4 & 1e-4 & 1e-4 \\
+    Weight decay & 0.05 & 0.05 & 0.05 \\
+    Adam $\beta$ & (0.9, 0.95) & (0.9, 0.95) & (0.9, 0.95) \\
+    Pairs per Epoch & 700k & 70k & 70k \\
+    Batch size & 128 & 64 & 64 \\
+    Epochs & 50 & 100 & 90 \\
+    Warmup epochs & 10 & 20 & 15 \\
+    Learning rate scheduler & Cosine decay & Cosine decay & Cosine decay \\
+    \specialrule{1pt}{0pt}{0pt} 
+    \multirow{3}{*}{Input resolutions} & $224{\times}224$ & $512{\times}384$, $512{\times}336$  & $512{\times}384$, $512{\times}336$ \\
+                                      & & $512{\times}288$, $512{\times}256$ & $512{\times}288$, $512{\times}256$ \\
+                                      & & $512{\times}160$ & $512{\times}160$ \\
+    \cmidrule{2-4}
+    Image Augmentations & Random centered crop, color jitter & Random centered crop, color jitter  & Random centered crop, color jitter \\
+    \cmidrule{2-4}
+    Initialization & CroCo v2\cite{croco_v2} & low-resolution training & high-resolution training \\
+    \specialrule{1.5pt}{0.5pt}{0.5pt} 
+    \end{tabular}
+    }
+    \vspace{-0.3cm}
+    \caption{\textbf{Detailed hyper-parameters} for the training, with first a low-resolution training with a linear head followed by a higher-resolution training still with a linear head and a final step of higher-resolution training with a DPT head, in order to save training time}
+    \label{tab:training_step234}
+\end{table*}
+
+
+\begin{table}[h] \centering
+\small
+\setlength{\tabcolsep}{2pt}
+\begin{tabular}{lcr}
+\hline
+\specialrule{1.5pt}{0pt}{0pt} 
+Datasets                      & Type            & N Pairs \\ 
+\specialrule{1.5pt}{0.5pt}{0.5pt} 
+Habitat~\cite{Savva_2019_ICCV}& Indoor / Synthetic&  1000k\\
+CO3Dv2~\cite{co3d}            & Object-centric  &   941k \\
+ScanNet++~\cite{scannet++}    & Indoor / Real        &   224k \\
+ArkitScenes~\cite{arkitscenes}& Indoor / Real          &  2040k \\
+Static Thing 3D~\cite{robust_mvd}& Object / Synthetic&   337k\\ 
+MegaDepth~\cite{megadepth}    & Outdoor / Real        &  1761k \\
+BlendedMVS~\cite{blendedMVS}  & Outdoor / Synthetic       &  1062k \\
+Waymo~\cite{Sun_2020_CVPR}    & Outdoor / Real         &  1100k \\ 
+\specialrule{1.5pt}{0.5pt}{0.5pt} 
+\end{tabular}
+\caption{Dataset mixture and sample sizes for {\duster } training.}
+\label{tab:dataset_mix}
+\normalsize
+\end{table}

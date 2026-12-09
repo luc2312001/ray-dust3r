@@ -1,0 +1,22 @@
+{
+  "output_dir": "../runs/precomputed",
+  "tasks": [
+    "multiview_depth",
+    "relative_pose",
+    "reconstruction",
+    "runtime"
+  ],
+  "model": {
+    "type": "precomputed"
+  },
+  "dataset": {
+    "type": "npz",
+    "files": [
+      "../inputs/predictions.npz"
+    ]
+  },
+  "metrics": {
+    "cloud_unit": "m",
+    "cloud_alignment": "none"
+  }
+}

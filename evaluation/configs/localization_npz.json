@@ -1,0 +1,18 @@
+{
+  "output_dir": "../runs/localization",
+  "device": "cuda",
+  "tasks": [
+    "localization",
+    "runtime"
+  ],
+  "model": {
+    "type": "dust3r",
+    "hub_id": "naver/DUSt3R_ViTLarge_BaseDecoder_224_linear"
+  },
+  "dataset": {
+    "type": "npz",
+    "files": [
+      "../inputs/query-and-references.npz"
+    ]
+  }
+}

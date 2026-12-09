@@ -1,0 +1,23 @@
+
+\section{Discussion}
+% We presented \ours, a position encoding for multi-view transformers that process a set of posed input images. While \ours~outperforms prior formulations, there are areas for further improvement and investigation. In particular, while \ours~could incorporate uncertainty in predicting depths along the ray, it would also be interesting to model the uncertainty in the camera matrices. More broadly, while this work focused on positional embeddings for \emph{posed} input images, designing such encodings for multi-view transformers that process unposed (or mixed) images remains an open challenge.
+
+In this work, we identified four desirable properties for positional encodings in multi-view attention (Fig.~\ref{fig:teasor}). Guided by these criteria, we introduced \ours, a ray-based positional encoding that processes a set of posed input images. \ours{} consistently improves performance on various tasks and models in 3D vision, showing that satisfying these properties yields more effective multi-view attention. While \ours{} could incorporate uncertainty when predicting depth along a ray, it would also be interesting to model uncertainty in the camera matrices. More broadly, while this work focused on positional embeddings for \emph{posed} input images, designing such encodings for multi-view transformers that process unposed (or mixed) images remains an open challenge.
+
+\section*{Acknowledgment}
+\label{sec:acknowledgement}
+We would like to thank Zihan Wang and Qitao Zhao for insightful discussions about the project. This project was supported by Apple and NSF Award IIS2345610. This work used computation resources at NCSA Delta, NCSA Delta-AI, and Bridges-2 through allocation CIS240289, CIS251333, and CIS240132 from the Advanced Cyberinfrastructure Coordination Ecosystem: Services \& Support (ACCESS) program, which is supported by U.S. National Science Foundation grants \#2138259, \#2138286, \#2138307, \#2137603, and \#2138296. 
+
+% \lucas{Camera-Ready Note:\\
+% \textbf{Changes made}:\\
+% Section 5.4: Renamed from "NVS with known depth" to "Architecture Generalization"\\
+% Renamed Section 5.3 \\
+% cite new relevant work\\
+% mention the new results in abstract/intro\\
+% Restructure the Section 5 \\
+% Appendix B: experimental details on eschernet and tokengs\\
+% refer to appendix in main text\\
+% fixed citation arxiv-> conference \\
+% \textbf{ToDos}:\\
+% }
+

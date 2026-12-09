@@ -1,0 +1,60 @@
+\section{Related Work}
+\label{sec:related}
+
+For the sake of space, we summarize here the most related works in 3D vision, and refer the reader to the \supplementary{} in \cref{sec:suprel} for a more comprehensive review.
+
+
+\myParagraph{Structure-from-Motion (SfM)}~\cite{hartleymultiviewgeometry, jiang13, disco2013pami,cui2017hsfm, colmapsfm} aims at reconstructing sparse 3D maps while jointly determining camera parameters from a set of images. 
+The traditional pipeline starts from pixel correspondences obtained from  keypoint matching~\cite{harris1988combined, sift, bay2006surf, rosten2006machine, barroso2019key} between multiple images to determine geometric relationships,
+followed by bundle adjustment to optimize 3D coordinates and camera parameters jointly. 
+Recently, the SfM pipeline has undergone substantial enhancements, particularly with the incorporation of learning-based techniques into its subprocesses. 
+These improvements encompass advanced feature description~\cite{yi2016lift, superpoint, dusmanu19, r2d2, disk}, more accurate image matching~\cite{superglue, sun2021loftr, tang2022quadtree, chen2022aspanformer, lindenberger2023lightglue, pautrat_suarez_2023_gluestick, Wang_2023_ICCV, barath2023affineglue}, featuremetric %
+refinement~\cite{pixsfm}, and neural bundle adjustment~\cite{barf, xiao2023level}. 
+Despite these advancements, the sequential structure of the SfM pipeline persists, %
+making it vulnerable
+to noise and errors in each individual component. 
+
+
+\myParagraph{MultiView Stereo (MVS)}
+is the task of densely reconstructing visible surfaces, which is achieved via triangulation between multiple viewpoints.
+In the classical formulation of MVS, all camera parameters are supposed to be provided as inputs.
+The fully handcrafted~\cite{furu_tuto,openmvs, gipuma,colmapmvs,apdmvs}, the more recent scene optimization based~\cite{dvr,unisurf,neus,geoneus,idr,neat,hfneus,nerfingmvs}, or learning based~\cite{volsweep,mvsnet,geomvsnet,dmvsnet,unimvsnet,cermvs,casmvsnet} approaches all depend on camera parameter estimates obtained via complex calibration procedures, either during the data acquisition~\cite{dtu,eth3d,scannet,scannet++} or using Structure-from-Motion approaches~\cite{colmapsfm, jiang13} for in-the-wild reconstructions. 
+Yet, in real-life scenarios, the inaccuracy of %
+pre-estimated camera parameters
+can be detrimental for these algorithms to work properly. 
+In this work, we propose instead to directly predict the geometry of visible surfaces without any explicit knowledge of the camera parameters. 
+
+
+
+
+\myParagraph{Direct RGB-to-3D}. %
+Recently, some approaches aiming at directly predicting 3D geometry from a single RGB image have been proposed. 
+Since the problem is by nature ill-posed without introducing additional assumptions, these methods leverage neural networks that learn strong 3D priors from large datasets %
+to solve ambiguities.
+These methods can be classified into two groups. %
+The first group leverages class-level object priors.
+For instance, Pavllo~\etal~\cite{shapefromsingleimg23,PavlloKHL21,PavlloSHML20} propose to learn a model that can fully recover shape, pose, and appearance from a single image, given a large collection of 2D images. %
+While this type of approach is powerful, it does not allow to infer shape on objects from unseen categories.
+A second group of work, closest to our method, focuses instead on general scenes.
+These methods systematically build on or re-use existing monocular depth estimation (MDE) networks~\cite{dpt,leres21,bian22csdepthv2,yin2022accurate}.
+Depth maps indeed encode a form of 3D information and, combined with camera intrinsics, can straightforwardly yield pixel-aligned 3D point-clouds.
+SynSin~\cite{synsyn}, for example, performs new viewpoint synthesis from a single image by rendering feature-augmented depthmaps %
+knowing all camera parameters.
+Without camera intrinsics, %
+one solution is to infer them by exploiting temporal consistency in video frames, either by enforcing a global alignment~\etal~\cite{xu2023frozenrecon} or by leveraging differentiable rendering with a photometric reconstruction loss~\cite{spencer2023kick,monodepth}.
+Another way is to explicitly learn to predict camera intrinsics, which enables to perform metric 3D reconstruction from a single image when combined with MDE~\cite{metric3d,yin2022towards}.
+All these methods are, however, intrinsically limited by the quality of depth estimates, which arguably is ill-posed for monocular settings.
+
+In contrast, our network processes two viewpoints simultaneously in order to output depthmaps, or rather, pointmaps.
+In theory, at least, this makes triangulation between rays from different viewpoint possible.
+Multi-view networks for 3D reconstruction have been proposed in the past.
+They are essentially based on the idea of building a differentiable SfM pipeline, replicating the traditional pipeline but training it end-to-end~\cite{demon,deepv2d,deeptam}. 
+For that, however, ground-truth camera intrinsics are required as input, and the output is generally a depthmap and a relative camera pose~\cite{demon,deeptam}.
+In contrast, our network has a generic architecture and outputs pointmaps, \ie dense 2D field of 3D points, which handle camera poses implicitly and makes the regression problem much better posed.
+
+\myParagraph{Pointmaps.}
+Using a collection of pointmaps as shape representation is quite counter-intuitive for MVS, but its usage is widespread for Visual Localization tasks, either in scene-dependent optimization approaches~\cite{dsac,dsac++,dsac*} or scene-agnostic inference methods~\cite{tang21,sanet,sacreg}. Similarly, view-wise modeling is a common theme in monocular 3D reconstruction works~\cite{shin18,pgcd3d,tatarchenko16,mvpc} and in view synthesis works~\cite{synsyn}. The idea being to store the canonical 3D shape in multiple canonical views to work in image space. These approaches usually leverage explicit perspective camera geometry, via rendering of the canonical representation.
+
+
+
+

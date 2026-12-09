@@ -1,0 +1,315 @@
+\section{Experiments}
+\label{sec:experiments}
+
+We first verify the effectiveness of \ours{} on novel-view synthesis (NVS),
+benchmarking it against state-of-the-art positional encodings within the
+LVSM~\cite{lvsm} framework (Sec.~\ref{sec:exp-nvs}). We
+then ablate the design choices of \ours{} and analyze its internal behavior
+(Sec.~\ref{sec:exp-analysis}). Finally, we show that \ours{} extends well
+beyond this single setting, improving a diverse range of 3D vision tasks and
+model architectures (Sec.~\ref{sec:broader-app}): stereo depth estimation,
+feed-forward 3DGS reconstruction, multi-view diffusion.
+
+\begin{table*}[t]
+\centering
+\scriptsize
+\resizebox{1.0\textwidth}{!}{%
+\begin{tabular}{l|ccc| ccc| ccc}
+\toprule
+\multirow{2}{*}{\raisebox{-0.8ex}{Method}}
+  & \multicolumn{3}{c|}{CO3D~\cite{co3d}}
+  & \multicolumn{3}{c|}{Objaverse~\cite{objaverse}}
+  & \multicolumn{3}{c}{RE10K~\cite{re10k}} \\
+\cmidrule(lr){2-10}
+ & PSNR$\uparrow$ & LPIPS$\downarrow$ & SSIM$\uparrow$
+ & PSNR$\uparrow$ & LPIPS$\downarrow$ & SSIM$\uparrow$
+ & PSNR$\uparrow$ & LPIPS$\downarrow$ & SSIM$\uparrow$ \\
+\midrule
+Plucker raymap~\cite{lvsm}
+ &16.54 &0.673 &0.538 
+ &19.98 &0.273 &0.844 
+ &23.45 &0.141 &0.747 \\
+RoPE on rays 
+ &16.85 &0.589 &0.549 
+ &22.17 &0.117 &0.902 
+ &25.29 &0.095 &0.809 \\
+GTA~\cite{gta}            
+ &16.50 &0.602 &0.544 
+ &21.87 &0.134 &0.891 
+ &24.31 &0.124 &0.774 \\
+PRoPE~\cite{prope}          
+ &17.49 &0.539 &0.563 
+ &22.16 &0.123 &0.896 
+ &24.48 &0.112 &0.784 \\
+\ours        
+ &\textbf{18.40} &\textbf{0.461} &\textbf{0.592}
+ &\textbf{22.42} &\textbf{0.110} &\textbf{0.905}
+ &\textbf{26.07} &\textbf{0.085} &\textbf{0.831} \\
+\midrule
+PRoPE (Large)       
+ &19.77 &0.329 &0.631 
+ &24.66 &0.067 &0.925 
+ &27.77 &0.059 &0.866 \\
+\ours (Large)     
+ &\textbf{20.23} &\textbf{0.308} &\textbf{0.662}
+ &\textbf{24.83} &\textbf{0.064} &\textbf{0.929}
+ &\textbf{28.31} &\textbf{0.055} &\textbf{0.876} \\
+\bottomrule
+\end{tabular}
+}
+\caption{\textbf{Comparison on novel-view synthesis}. When incorporated in LVSM~\cite{lvsm}, \ours \ outperforms all baseline positional encoding methods across three datasets. The bottom two rows show results from models trained at increased scale.}
+\label{tab:nvs-results}
+\vspace{-5mm}
+\end{table*}
+
+
+
+
+
+\subsection{Novel-View Synthesis}
+\label{sec:exp-nvs}
+
+\noindent\textbf{Setup.}
+We verify \ours~on novel-view synthesis (NVS) by applying it to LVSM~\cite{lvsm}, a state-of-the-art view synthesis model. Each model takes two posed reference views and the target camera pose, and performs self-attention across all views. Following PRoPE~\cite{prope}, we train downsized LVSM variants ($\sim$47M parameters) from scratch with different positional encoding methods. To demonstrate scalability, we also train larger ($\sim$150M parameters) variants with an $8\times$ batch size. We train models separately on three datasets: CO3D~\cite{co3d}, Objaverse~\cite{objaverse}, and RealEstate10K (RE10K)~\cite{re10k}, and measure reconstruction quality against ground-truth views. For Objaverse, we render a high-quality 80K subset~\cite{lgm} with diverse intrinsics. Except for the large-scale experiments, we train all models with three random seeds and report mean results.
+
+\noindent\textbf{Baselines.}
+We compare \ours~against several baseline positional encoding methods. Plucker raymap is the original implementation in LVSM, which concatenates 6D Plucker raymaps to the input tokens. We include the best existing camera-based relative positional encodings: GTA~\cite{gta} and PRoPE~\cite{prope}, both of which are $SE(3)$ invariant. We also design a RoPE-on-rays baseline, which naively applies RoPE to the raymap $(\mathbf{c}, \mathbf{r})$ in global coordinates (as discussed in Sec.~\ref{sec:rope}). Following~\cite{prope}, we concatenate the ``CamRay'' intrinsics raymap to the input for both PRoPE and \ours.
+
+\noindent\textbf{Results.}
+As shown in Table~\ref{tab:nvs-results}, \ours~consistently outperforms all baselines across the three datasets at both small and large scales. Overall, relative encodings (GTA, PRoPE, \ours) tend to outperform the absolute Plucker raymap. While it works well on RE10K and Objaverse, the naive RoPE-on-rays baseline struggles on the more challenging CO3D. This highlights the importance of $SE(3)$ invariance for reasoning about complex geometric relationships.
+
+In Fig.~\ref{fig:nvs-example}, we visualize several example scenes from each evaluation dataset. For target views that overlap significantly with the reference views, \ours~generates superior high-frequency details compared to baselines. For more challenging target views with little overlap with the reference views, while all methods exhibit a reduction in sharpness, \ours~is nonetheless able to generate more coherent novel views.
+
+
+
+\begin{figure*}[t]
+  \centering
+
+  \includegraphics[width=0.99\textwidth]{figs/3datasets_final.png}
+
+  \caption{\textbf{Qualitative examples on novel-view synthesis}. \ours~synthesizes more 3D-consistent views with sharper details.}
+  \label{fig:nvs-example}
+  \vspace{-3mm}
+\end{figure*}
+
+
+
+\subsection{Ablations and Analysis} \label{sec:exp-analysis}
+In this section, we first ablate the key design choices of \ours{}, verifying the importance of the four desiderata in Fig.~\ref{fig:teasor}. We then analyze \ours{}'s behavior by focusing on three different aspects: emergent depth and uncertainty, robustness to out-of-distribution inputs, and the ability to adapt to known depths.
+
+\begin{table}[t]
+\centering
+\scriptsize
+\resizebox{0.99\columnwidth}{!}{
+\begin{tabular}{l|ccc|ccc|ccc}
+\toprule
+\multirow{2}{*}{Method} & \multicolumn{3}{c|}{CO3D~\cite{co3d}} & \multicolumn{3}{c|}{Objaverse~\cite{objaverse}} & \multicolumn{3}{c}{RE10K~\cite{re10k}} \\
+\cmidrule(lr){2-4} \cmidrule(lr){5-7} \cmidrule(lr){8-10}
+& PSNR$\uparrow$ & LPIPS$\downarrow$ & SSIM$\uparrow$ & PSNR$\uparrow$ & LPIPS$\downarrow$ & SSIM$\uparrow$ & PSNR$\uparrow$ & LPIPS$\downarrow$ & SSIM$\uparrow$ \\
+\midrule
+\ours~                                        & 18.40 & 0.461 & 0.592 & 22.42 & 0.110 & 0.905 & 26.07 & 0.085 & 0.831 \\
+\ding{172} w/o uncertainties            & 17.28 & 0.594 & 0.560 & 20.37 & 0.175 & 0.885 & 25.84 & 0.088 & 0.826 \\
+\ding{173} w/o geo-adaptiveness & 17.06 & 0.553 & 0.557 & 22.42 & 0.111 & 0.904 & 25.36 & 0.093 & 0.812 \\
+% \ding{174} Use single ray                     & 18.43 & 0.459 & 0.592 & 22.44 & 0.112 & 0.906 & 26.06 & 0.085 & 0.832 \\
+\ding{174} w/o multi-frequency                      & 17.49 & 0.550 & 0.563 & 21.37 & 0.223 & 0.862 & 24.27 & 0.115 & 0.779 \\
+\ding{175} w/o $\mathbf{v}, \mathbf{o}$ encoding & 18.00 & 0.510 & 0.577 & 21.72 & 0.127 & 0.898 & 25.56 & 0.091 & 0.819 \\
+\bottomrule
+\end{tabular}
+}
+\caption{\textbf{Ablations on \ours}. The performance drops of \textbf{Variant} \ding{172}, \ding{173}, \ding{174} highlights the importance of uncertainty modeling, geometric adaptiveness, and multi-frequency similarities, respectively.}
+\label{tab:nvs-ablation}
+\vspace{-5mm}
+\end{table}
+
+\begin{figure*}
+  \centering
+  \includegraphics[width=\textwidth]{figs/depth_analysis_new.pdf}
+  \vspace{-3mm}
+  \caption{
+  \textbf{\textit{Left}: Error on predicted depths vs predicted uncertainties}. In deeper layers (Layers~5--6), the depth errors and uncertainties are strongly positively correlated, showing that the model predicts higher uncertainty when confidence is low. \textbf{\textit{Right}: Predicted depths and uncertainties across layers}. The predicted depth at deeper layers aligns well with the ground-truth depth. The predicted $\sigma$ gradually decreases across layers, showing that confidence in depth prediction gradually improves.
+  }
+  \label{fig:predicted_d}
+  \vspace{-2mm}
+\end{figure*}
+
+\noindent\textbf{Ablations}.
+In Table~\ref{tab:nvs-ablation}, we ablate the design choices of \ours based on the LVSM experiments in Sec.~\ref{sec:exp-nvs}. Keeping all other configurations the same, we compare the full \ours~to several variants.
+\textbf{Variant}~\ding{172}: Remove the uncertainty prediction $\sigma$ (thus disabling expected RoPE).
+\textbf{Variant}~\ding{173}: Remove the depth prediction $d$ (thus disabling geometric adaptiveness), using ray direction $\mathbf{p}^\infty$ instead of $\mathbf{p}^d$.
+% \textbf{Variant}~\ding{174}: We use only a single ray instead of three rays per patch.
+\textbf{Variant}~\ding{174}: Remove the multi-frequency encoding.
+\textbf{Variant}~\ding{175}: Remove the encoding on the value and output features ($\mathbf{v}, \mathbf{o}$), applying it only to query and key features.
+
+All four variants degrade performance to varying extents. Variant~\ding{172} shows that uncertainty modeling via expected RoPE is crucial for robust performance, especially when pose variations are larger (CO3D and Objaverse). Variant~\ding{173} highlights the importance of geometric adaptiveness via depth prediction, while Variant~\ding{174} highlights the benefits of multi-frequency encodings. Variant~\ding{175} shows that applying the encodings to value and output features is helpful, consistent with prior work~\cite{gta}.
+
+\noindent\textbf{Analysis of Emergent Depth.}
+We analyze the predicted depth $d$ (Sec.~\ref{sec:ours-rays}) and uncertainty $\sigma$ (Sec.~\ref{sec:ours-uncertainty}) and show that they encode meaningful geometric information. We measure the error of predicted depths on CO3D scenes and plot it against the predicted uncertainties (left panel of Fig.~\ref{fig:predicted_d}). Each point corresponds to one image at a specific layer. The model exhibits high uncertainty in the early layers, consistent with ambiguity at the beginning of processing. As features propagate through the network (Layers~5--6), the uncertainty decreases and shows a strong positive correlation with depth error, indicating that higher uncertainty is assigned to less reliable predictions. \ours~subsequently incorporates such uncertainty by computing the expected RoPE. The right panel of Fig.~\ref{fig:predicted_d} visualizes the evolution of the predicted depth and uncertainty maps across all six layers on a representative scene. By Layer~5, geometrically plausible depth maps emerge despite the absence of depth supervision. This result supports the conclusion that \ours~leverages depth predictions in a geometrically meaningful manner. See Appendix Fig. \ref{fig:extra-pred-depths} for more visual examples.
+
+
+
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\columnwidth]{figs/domain_gen.png}
+  \vspace{-6mm}
+  \caption{\textbf{Out-of-distribution Robustness.}
+  \textbf{\textit{Left}}: Evaluation on varying numbers of reference views (trained only with two reference views). \textbf{\textit{Right}}: Evaluating models trained on CO3D on out-of-distribution categories and datasets. \ours\ maintains its advantage in both settings. Full results are in Appendix Fig. \ref{fig:var-ref-views}}
+  \label{fig:generalization-psnr}
+  \vspace{-2mm}
+\end{figure}
+
+\noindent\textbf{Out-of-distribution Robustness}
+To evaluate the robustness of \ours\ on out-of-distribution tasks, we evaluate the LVSM models from the previous experiments in a zero-shot manner under two distinct settings: \textbf{\textit{(a) varying reference views:}} Given the models trained with two reference views, we evaluate inference performance when provided with (2, 4, 8, 16) views.
+% The advantage of \ours \ slightly widens as number of reference views increases, showing a strong robustness to number of reference views. While the performance could decline when $\#\textbf{views} \ge 8$ due to out-of distribution settings, our method decline less in most settings, showing a stronger robustness.
+\textbf{\textit{(b) out-of-domain data:}} We take the LVSM models trained exclusively on CO3D and evaluate them on unseen domains, including RE10K, Objaverse, and unseen categories of CO3D.
+
+We show representative results in Fig.~\ref{fig:generalization-psnr}, while full results are in Appendix Fig. \ref{fig:var-ref-views}. In both settings, \ours\ maintains its superior performance over previous methods, showing strong robustness to unseen numbers of reference views and datasets. These results also verify that depth prediction does not undermine the robustness of \ours, even in out-of-distribution settings.
+
+\noindent\textbf{Adapting to known depth}.
+To further highlight \ours{}'s adaptability to scene geometry, we train and evaluate LVSM with known depths for reference views. As discussed in Sec.~\ref{sec:ours-rays}, \ours{} can seamlessly incorporate known depths by replacing the predicted depth $d$ with the ground-truth value, while existing methods such as PRoPE cannot naturally make use of such information. We set uncertainties to zero when depths are known, and retain the predicted $d, \sigma$ for target views. For all models, we concatenate the depth maps of the reference views at the input. As shown in Table~\ref{tab:lvsm-depth}, the depth-aware \ours{} yields larger gains over its RGB-only counterpart, highlighting the benefit of geometry-aware positional encoding in multi-view attention.
+
+\begin{table}[t]
+\centering
+% \renewcommand{\arraystretch}{1.2}
+\scriptsize
+\resizebox{0.7\columnwidth}{!}{
+\begin{tabular}{l|c|ccc|ccc}
+\toprule
+\multirow{2}{*}{Method} & \multirow{2}{*}{Depth} & \multicolumn{3}{c|}{CO3D~\cite{co3d}} & \multicolumn{3}{c}{Objaverse~\cite{objaverse}} \\
+\cmidrule(lr){3-5} \cmidrule(lr){6-8}
+& & PSNR$\uparrow$ & LPIPS$\downarrow$ & SSIM$\uparrow$ & PSNR$\uparrow$ & LPIPS$\downarrow$ & SSIM$\uparrow$ \\ 
+\midrule
+\multirow{2}{*}{PRoPE~\cite{prope}} & \xmark & 17.49 & 0.539 & 0.563 & 22.16 & 0.123 & 0.896 \\
+                             & \cmark & 19.10 & 0.434 & 0.611 & 23.20 & 0.110 & 0.903 \\
+\multirow{2}{*}{\ours}       & \xmark & 18.40 & 0.461 & 0.592 & 22.42 & 0.110 & 0.905 \\
+                             & \cmark & \textbf{20.47} & \textbf{0.284} & \textbf{0.692} & \textbf{25.19} & \textbf{0.067} & \textbf{0.929} \\
+\bottomrule
+\end{tabular}
+}
+\caption{\textbf{NVS with known depth}. We train LVSM with known ground-truth depths concatenated to the reference views. \ours\ can incorporate this information by replacing the predicted depths with the known ones, yielding larger improvements compared to its counterpart trained without depths.}
+\label{tab:lvsm-depth}
+\vspace{-5mm}
+\end{table}
+
+
+
+\subsection{Broader Applications}
+\label{sec:broader-app}
+We have evaluated and analyzed \ours{} on the LVSM framework for novel-view synthesis. In this section, we show that \ours{} can serve as a plug-and-play mechanism that is generally applicable to any multi-view attention module with camera conditioning. Across stereo depth estimation \cite{unimatch}, feed-forward 3DGS reconstruction \cite{tokengs}, and multi-view diffusion \cite{cape}, \ours{} consistently improves over the respective baselines.
+
+\noindent\textbf{Stereo Depth Estimation}
+We adopt UniMatch~\cite{unimatch}, a multi-view transformer trained for multiple tasks, including stereo depth estimation. The model takes stereo image pairs with known poses. We apply \ours\ to the cross-image attention layers of UniMatch. Following the original work, we train and evaluate the model on RGBD~\cite{rgbd}, SUN3D~\cite{sun3d}, and Scenes11~\cite{DeMon}. To evaluate out-of-distribution performance, we also benchmark on an unseen dataset, ScanNet~\cite{scannet}. As shown in Tab.~\ref{tab:stereo_results}, compared to both the original UniMatch and the variant with PRoPE, the model with \ours\ achieves more accurate depth predictions. Qualitative results in Fig.~\ref{fig:stereo} further illustrate improved geometric consistency, showing that \ours\ yields more accurate depth structures.
+
+\begin{table}[t]
+\centering
+\setlength{\tabcolsep}{3pt}
+\renewcommand{\arraystretch}{1.2}
+\scriptsize
+\resizebox{\columnwidth}{!}{
+\begin{tabular}{l| cc|cc| cc|cc}
+\toprule
+\multirow{2}{*}{Method} & \multicolumn{2}{c|}{RGBD~\cite{rgbd}} & \multicolumn{2}{c|}{SUN3D~\cite{sun3d}} & \multicolumn{2}{c|}{Scenes11~\cite{DeMon}} & \multicolumn{2}{c}{ScanNet~\cite{scannet}(Unseen)} \\
+\cmidrule(lr){2-3} \cmidrule(lr){4-5} \cmidrule(lr){6-7} \cmidrule(lr){8-9}
+& Abs Rel$\downarrow$ & RMSE$\downarrow$ & Abs Rel$\downarrow$ & RMSE$\downarrow$ & Abs Rel$\downarrow$ & RMSE$\downarrow$ & Abs Rel$\downarrow$ & RMSE$\downarrow$ \\
+\midrule
+UniMatch~\cite{unimatch} & 0.119 & 0.628 & 0.135 & 0.406 & 0.086 & 0.742 & 0.127 & 0.346\\
++PRoPE~\cite{prope}      & \textbf{0.106} & 0.589 & 0.113 &  0.338 & 0.051 & 0.494 & 0.101 &  0.285 \\
++\ours                  & \textbf{0.106} & \textbf{0.574} &  \textbf{0.109} & \textbf{0.328} & \textbf{0.047} & \textbf{0.473} & \textbf{0.095} & \textbf{0.276}  \\
+\bottomrule
+\end{tabular}
+}
+\caption{\textbf{Comparisons on stereo depth estimation.} We report absolute relative error (Abs. Rel.) and root mean square error (RMSE) across four datasets, including the out-of-distribution ScanNet~\cite{scannet}. The UniMatch~\cite{unimatch} model with \ours{} encoding predicts more accurate depths than the baselines.}
+\label{tab:stereo_results}
+\vspace{-5mm}
+\end{table}
+\begin{figure*}[t]
+  \centering
+
+  \includegraphics[width=0.99\textwidth]{figs/stereo_fig.png}
+  \vspace{-3mm}
+  \caption{\textbf{Example 3D points reprojected from stereo depth estimation.} \ours~produces more accurate depth predictions and thus better 3D reconstruction.}
+  \label{fig:stereo}
+\end{figure*}
+
+\begin{table}[t]
+\centering
+% \scriptsize
+\tiny
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{l|ccc|ccc|ccc}
+\toprule
+\multirow{2}{*}{\raisebox{-0.8ex}{Method}}
+  & \multicolumn{3}{c|}{2 views}
+  & \multicolumn{3}{c|}{4 views}
+  & \multicolumn{3}{c}{6 views} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}\cmidrule(lr){8-10}
+ & PSNR$\uparrow$ & LPIPS$\downarrow$ & SSIM$\uparrow$
+ & PSNR$\uparrow$ & LPIPS$\downarrow$ & SSIM$\uparrow$
+ & PSNR$\uparrow$ & LPIPS$\downarrow$ & SSIM$\uparrow$ \\
+\midrule
+TokenGS~\cite{tokengs}
+ & 18.84 & 0.467 & 0.584 & 22.85 & 0.363 & 0.732 & 23.83 & 0.343 & 0.760 \\
++PRoPE~\cite{prope}
+ & 19.02 & 0.461 & \textbf{0.598} & 23.04 & 0.361 & 0.741 & 24.09 & 0.342 & 0.770 \\
++\ours
+ & \textbf{19.15} & \textbf{0.457} & \textbf{0.598} & \textbf{23.40} & \textbf{0.339} & \textbf{0.758} & \textbf{24.63} & \textbf{0.312} & \textbf{0.793} \\
+\bottomrule
+\end{tabular}
+}
+\caption{\textbf{Comparison on feed-forward 3DGS reconstruction.} We adapt TokenGS \cite{tokengs}, a feed-forward model that predict 3DGS from posed input views. We benchmark the rendering quality of the output 3D Gaussian splats given 2, 4, and 6 input views. \ours{} helps the model to predict better Gaussian splats.}
+\label{tab:tokengs}
+
+\vspace{-4mm}
+\end{table}
+
+\begin{table}[t]
+\centering
+% \scriptsize
+\tiny
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{l|ccc|ccc|ccc}
+\toprule
+\multirow{2}{*}{\raisebox{-0.8ex}{Method}}
+  & \multicolumn{3}{c|}{3 views}
+  & \multicolumn{3}{c|}{6 views}
+  & \multicolumn{3}{c}{9 views} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}\cmidrule(lr){8-10}
+ & PSNR$\uparrow$ & LPIPS$\downarrow$ & SSIM$\uparrow$
+ & PSNR$\uparrow$ & LPIPS$\downarrow$ & SSIM$\uparrow$
+ & PSNR$\uparrow$ & LPIPS$\downarrow$ & SSIM$\uparrow$ \\
+\midrule
+EscherNet~\cite{cape}            
+ &15.81 &0.279 &0.373 &16.31 &0.246 &0.391 &16.42 &0.236 &0.393 \\
++PRoPE~\cite{prope}          
+ &16.87 &0.254 &0.434 &17.85 &0.211 &0.480 &18.36 &0.189 &0.504 \\
++\ours        
+ &\textbf{17.14} &\textbf{0.239} &\textbf{0.464} &\textbf{18.16} &\textbf{0.209} &\textbf{0.504} &\textbf{19.03} &\textbf{0.188} &\textbf{0.543} \\
+\bottomrule
+\end{tabular}
+}
+\caption{\textbf{Comparison on Multi-view diffusion.} We apply \ours{} to EscherNet~\cite{cape}, a large multi-view diffusion model for view synthesis. On DL3DV-10K~\cite{dl3dv} with 3, 6, or 9 reference views, \ours{} consistently outperforms both baselines.}
+\label{tab:eschernet}
+\vspace{-4mm}
+
+\end{table}
+
+
+
+
+
+
+
+\noindent\textbf{Feed-forward 3D Gaussian Splatting Reconstruction}.
+We also experiment with TokenGS~\cite{tokengs}, a recent feed-forward 3DGS~\cite{3dgs} reconstruction model. TokenGS first encodes posed multi-view inputs into multi-view features and then decodes a set of scene-level 3DGS tokens into 3DGS parameters by cross-attending to the multi-view features. We apply \ours{} to the encoder self-attention and the image-to-3DGS cross-attention. In the cross-attention, we apply \ours{} only to the image features and skip ray projection, since the 3DGS query tokens do not have explicit positions. Following the original work's settings, we train on DL3DV-10K~\cite{dl3dv} with four input views and evaluate the rendering quality of the predicted 3DGS. As shown in Table~\ref{tab:tokengs} and Fig.~\ref{fig:example-tokengs}, we find that \ours{} outperforms both the original method and the PRoPE variant. These results suggest that our method generalizes across architectures (e.g., cross-attention between image features and implicit latent tokens).
+
+
+\noindent\textbf{Multi-view diffusion model}.
+We adopt EscherNet~\cite{cape}, a large camera-controlled multi-view diffusion model. We retrain EscherNet variants on DL3DV-10K~\cite{dl3dv} with CaPE (the original design), PRoPE, and \ours{}. As shown in Table~\ref{tab:eschernet} and Fig.~\ref{fig:example-eschernet}, \ours{} remains advantageous, with the performance gap widening as the number of reference views increases. These results also indicate that \ours{}'s depth predictions remain robust even on the noisy images in diffusion models.
+
+
+
+
+
+
+
+% We apply \ours{} to EscherNet~\cite{cape}, a large ($\sim$800M parameters) multi-view conditioned diffusion model for novel view synthesis. Unlike LVSM that applies self-attention on all views, EscherNet performs cross-attention between reference and target views. We replace the original CaPE positional encoding in EscherNet with PRoPE or \ours{}, and train/evaluate the resulting variants on DL3DV~\cite{dl3dv}. Given a varying number of reference views, the model generates three target views, and we evaluate the results using standard metrics. The results are summarized in Table~\ref{tab:eschernet} and illustrated in Fig.~\ref{fig:example-eschernet}. Across different numbers of reference views, \ours{} consistently outperforms both the original model and the PRoPE variant, with the performance gap increasing as the number of reference views grows. These results verifies the effectiveness of \ours \ when scaled to larger model and a greater number of views.

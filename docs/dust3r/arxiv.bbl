@@ -1,0 +1,1158 @@
+\begin{thebibliography}{100}\itemsep=-1pt
+
+\bibitem{dtu}
+Henrik Aan{\ae}s, Rasmus~Ramsb{\o}l Jensen, George Vogiatzis, Engin Tola, and
+  Anders~Bjorholm Dahl.
+\newblock Large-scale data for multiple-view stereopsis.
+\newblock {\em IJCV}, 2016.
+
+\bibitem{agarwala22plainformers}
+Samir Agarwala, Linyi Jin, Chris Rockwell, and David~F. Fouhey.
+\newblock Planeformers: From sparse view planes to 3d reconstruction.
+\newblock In {\em ECCV}, volume 13663 of {\em Lecture Notes in Computer
+  Science}, pages 192--209, 2022.
+
+\bibitem{barath2023affineglue}
+Daniel Barath, Dmytro Mishkin, Luca Cavalli, Paul-Edouard Sarlin, Petr Hruby,
+  and Marc Pollefeys.
+\newblock Affineglue: Joint matching and robust estimation, 2023.
+
+\bibitem{barroso2019key}
+Axel Barroso-Laguna, Edgar Riba, Daniel Ponsa, and Krystian Mikolajczyk.
+\newblock Key. net: Keypoint detection by handcrafted and learned cnn filters.
+\newblock In {\em ICCV}, pages 5836--5844, 2019.
+
+\bibitem{bay2006surf}
+Herbert Bay, Tinne Tuytelaars, and Luc Van~Gool.
+\newblock Surf: Speeded up robust features.
+\newblock In {\em ECCV}, pages 404--417. Springer, 2006.
+
+\bibitem{bian22csdepthv2}
+Jia{-}Wang Bian, Huangying Zhan, Naiyan Wang, Tat{-}Jun Chin, Chunhua Shen, and
+  Ian~D. Reid.
+\newblock Auto-rectify network for unsupervised indoor depth estimation.
+\newblock {\em {IEEE} Trans. Pattern Anal. Mach. Intell.}, 44(12):9802--9813,
+  2022.
+
+\bibitem{bloesch18codeslam}
+Michael Bloesch, Jan Czarnowski, Ronald Clark, Stefan Leutenegger, and
+  Andrew~J. Davison.
+\newblock {CodeSLAM} - learning a compact, optimisable representation for dense
+  visual {SLAM}.
+\newblock In {\em CVPR}, 2018.
+
+\bibitem{dsac}
+Eric Brachmann, Alexander Krull, Sebastian Nowozin, Jamie Shotton, Frank
+  Michel, Stefan Gumhold, and Carsten Rother.
+\newblock {DSAC} - differentiable {RANSAC} for camera localization.
+\newblock In {\em CVPR}, 2017.
+
+\bibitem{dsac++}
+Eric Brachmann and Carsten Rother.
+\newblock Learning less is more - 6d camera localization via 3d surface
+  regression.
+\newblock In {\em CVPR}, 2018.
+
+\bibitem{brachmann19neural}
+Eric Brachmann and Carsten Rother.
+\newblock Neural-guided {RANSAC:} learning where to sample model hypotheses.
+\newblock In {\em ICCV}, pages 4321--4330. {IEEE}, 2019.
+
+\bibitem{dsac*}
+Eric Brachmann and Carsten Rother.
+\newblock Visual camera re-localization from {RGB} and {RGB-D} images using
+  {DSAC}.
+\newblock {\em PAMI}, 2022.
+
+\bibitem{camp}
+Neill D.~F. Campbell, George Vogiatzis, Carlos Hern{\'{a}}ndez, and Roberto
+  Cipolla.
+\newblock Using multiple hypotheses to improve depth-maps for multi-view
+  stereo.
+\newblock In {\em ECCV}, 2008.
+
+\bibitem{orb-slam3}
+Carlos Campos, Richard Elvira, Juan J.~Gómez Rodríguez, José~M. M.~Montiel,
+  and Juan D.~Tardós.
+\newblock Orb-slam3: An accurate open-source library for visual,
+  visual–inertial, and multimap slam.
+\newblock {\em IEEE Transactions on Robotics}, 2021.
+
+\bibitem{shapenet}
+Angel~X. Chang, Thomas Funkhouser, Leonidas Guibas, Pat Hanrahan, Qixing Huang,
+  Zimo Li, Silvio Savarese, Manolis Savva, Shuran Song, Hao Su, Jianxiong Xiao,
+  Li Yi, and Fisher Yu.
+\newblock {ShapeNet: An Information-Rich 3D Model Repository}.
+\newblock Technical Report arXiv:1512.03012 [cs.GR], 2015.
+
+\bibitem{chaplot2020learning}
+Devendra~Singh Chaplot, Dhiraj Gandhi, Saurabh Gupta, Abhinav Gupta, and Ruslan
+  Salakhutdinov.
+\newblock Learning to explore using active neural slam.
+\newblock {\em arXiv preprint arXiv:2004.05155}, 2020.
+
+\bibitem{chen22nonlambertian}
+Guanying Chen, Kai Han, Boxin Shi, Yasuyuki Matsushita, and Kwan{-}Yee~K. Wong.
+\newblock Deep photometric stereo for non-lambertian surfaces.
+\newblock {\em PAMI}, 2022.
+
+\bibitem{chen2022aspanformer}
+Hongkai Chen, Zixin Luo, Lei Zhou, Yurun Tian, Mingmin Zhen, Tian Fang, David
+  McKinnon, Yanghai Tsin, and Long Quan.
+\newblock Aspanformer: Detector-free image matching with adaptive span
+  transformer.
+\newblock {\em ECCV}, 2022.
+
+\bibitem{ucs-net}
+Shuo Cheng, Zexiang Xu, Shilin Zhu, Zhuwen Li, Li~Erran Li, Ravi Ramamoorthi,
+  and Hao Su.
+\newblock Deep stereo using adaptive thin volume representation with
+  uncertainty awareness.
+\newblock In {\em CVPR}, 2020.
+
+\bibitem{3dr2n2}
+Christopher~B Choy, Danfei Xu, JunYoung Gwak, Kevin Chen, and Silvio Savarese.
+\newblock {3D-R2N2}: A unified approach for single and multi-view 3d object
+  reconstruction.
+\newblock In {\em ECCV}, 2016.
+
+\bibitem{disco2013pami}
+David Crandall, Andrew Owens, Noah Snavely, and Daniel Huttenlocher.
+\newblock {SfM with MRFs}: Discrete-continuous optimization for large-scale
+  structure from motion.
+\newblock {\em PAMI}, 2013.
+
+\bibitem{cui2017hsfm}
+Hainan Cui, Xiang Gao, Shuhan Shen, and Zhanyi Hu.
+\newblock Hsfm: Hybrid structure-from-motion.
+\newblock In {\em Proceedings of the IEEE conference on computer vision and
+  pattern recognition}, 2017.
+
+\bibitem{czarnowski20-deepfactors}
+Jan Czarnowski, Tristan Laidlow, Ronald Clark, and Andrew~J. Davison.
+\newblock {DeepFactors}: Real-time probabilistic dense monocular {SLAM}.
+\newblock {\em {IEEE} Robotics Autom. Lett.}, 5(2):721--728, 2020.
+
+\bibitem{scannet}
+Angela Dai, Angel~X. Chang, Manolis Savva, Maciej Halber, Thomas Funkhouser,
+  and Matthias Nie{\ss}ner.
+\newblock Scannet: Richly-annotated 3d reconstructions of indoor scenes.
+\newblock In {\em CVPR}, 2017.
+
+\bibitem{dame2013dense}
+Amaury Dame, Victor~A Prisacariu, Carl~Y Ren, and Ian Reid.
+\newblock Dense reconstruction using 3d object shape priors.
+\newblock In {\em CVPR}, pages 1288--1295, 2013.
+
+\bibitem{arkitscenes}
+Afshin Dehghan, Gilad Baruch, Zhuoyuan Chen, Yuri Feigin, Peter Fu, Thomas
+  Gebauer, Daniel Kurz, Tal Dimry, Brandon Joffe, Arik Schwartz, and Elad
+  Shulman.
+\newblock {ARKitScenes}: {A} diverse real-world dataset for 3d indoor scene
+  understanding using mobile {RGB-D} data.
+\newblock In {\em NeurIPS Datasets and Benchmarks}, 2021.
+
+\bibitem{superpoint}
+Daniel DeTone, Tomasz Malisiewicz, and Andrew Rabinovich.
+\newblock Superpoint: Self-supervised interest point detection and description.
+\newblock In {\em CVPR Workshops}, pages 224--236, 2018.
+
+\bibitem{vit}
+Alexey Dosovitskiy, Lucas Beyer, Alexander Kolesnikov, Dirk Weissenborn,
+  Xiaohua Zhai, Thomas Unterthiner, Mostafa Dehghani, Matthias Minderer, Georg
+  Heigold, Sylvain Gelly, Jakob Uszkoreit, and Neil Houlsby.
+\newblock An image is worth 16x16 words: Transformers for image recognition at
+  scale.
+\newblock {\em ICLR}, 2021.
+
+\bibitem{dusmanu19}
+Mihai Dusmanu, Ignacio Rocco, Tom{\'{a}}s Pajdla, Marc Pollefeys, Josef Sivic,
+  Akihiko Torii, and Torsten Sattler.
+\newblock D2-net: {A} trainable {CNN} for joint description and detection of
+  local features.
+\newblock In {\em CVPR}, pages 8092--8101, 2019.
+
+\bibitem{psgn}
+Haoqiang Fan, Hao Su, and Leonidas~J. Guibas.
+\newblock A point set generation network for 3d object reconstruction from a
+  single image.
+\newblock In {\em CVPR}, 2017.
+
+\bibitem{fischlerrandom1981}
+Martin~A. Fischler and Robert~C. Bolles.
+\newblock Random sample consensus: a paradigm for model fitting with
+  applications to image analysis and automated cartography.
+\newblock {\em Communications of the ACM}, 1981.
+
+\bibitem{geoneus}
+Qiancheng Fu, Qingshan Xu, Yew~Soon Ong, and Wenbing Tao.
+\newblock Geo-neus: Geometry-consistent neural implicit surfaces learning for
+  multi-view reconstruction.
+\newblock In {\em NeurIPS}, 2022.
+
+\bibitem{furu_tuto}
+Yasutaka Furukawa and Carlos Hern{\'{a}}ndez.
+\newblock Multi-view stereo: {A} tutorial.
+\newblock {\em Found. Trends Comput. Graph. Vis.}, 2015.
+
+\bibitem{furu}
+Yasutaka Furukawa and Jean Ponce.
+\newblock Accurate, dense, and robust multiview stereopsis.
+\newblock {\em PAMI}, 2010.
+
+\bibitem{gipuma}
+Silvano Galliani, Katrin Lasinger, and Konrad Schindler.
+\newblock Massively parallel multiview stereopsis by surface normal diffusion.
+\newblock In {\em ICCV}, June 2015.
+
+\bibitem{geiger13kitti}
+Andreas Geiger, Philip Lenz, Christoph Stiller, and Raquel Urtasun.
+\newblock Vision meets robotics: The {KITTI} dataset.
+\newblock {\em Int. J. Robotics Res.}, 32(11):1231--1237, 2013.
+
+\bibitem{monodepth}
+Cl{\'{e}}ment Godard, Oisin~Mac Aodha, and Gabriel~J. Brostow.
+\newblock Unsupervised monocular depth estimation with left-right consistency.
+\newblock In {\em CVPR}, 2017.
+
+\bibitem{godard19digging}
+Cl{\'{e}}ment Godard, Oisin~Mac Aodha, Michael Firman, and Gabriel~J. Brostow.
+\newblock Digging into self-supervised monocular depth estimation.
+\newblock In {\em ICCV}, pages 3827--3837. {IEEE}, 2019.
+
+\bibitem{culturalheritage}
+Leonardo Gomes, Olga Regina~Pereira Bellon, and Luciano Silva.
+\newblock 3d reconstruction methods for digital preservation of cultural
+  heritage: {A} survey.
+\newblock {\em Pattern Recognit. Lett.}, 2014.
+
+\bibitem{atlasnet}
+Thibault Groueix, Matthew Fisher, Vladimir~G. Kim, Bryan~C. Russell, and
+  Mathieu Aubry.
+\newblock Atlasnet: {A} papier-m{\^{a}}ch{\'{e}} approach to learning 3d
+  surface generation.
+\newblock {\em CVPR}, 2018.
+
+\bibitem{casmvsnet}
+Xiaodong Gu*, Zhiwen Fan*, Siyu Zhu, Zuozhuo Dai, Feitong Tan, and Ping Tan. 
+\newblock Cascade Cost Volume for High-resolution Multi-view Stereo and Stereo Matching.
+\newblock {\em CVPR}, 2020.
+
+\bibitem{guizilini203d}
+Vitor Guizilini, Rares Ambrus, Sudeep Pillai, Allan Raventos, and Adrien
+  Gaidon.
+\newblock 3d packing for self-supervised monocular depth estimation.
+\newblock In {\em CVPR}, pages 2482--2491, 2020.
+
+\bibitem{guo2022neural}
+Haoyu Guo, Sida Peng, Haotong Lin, Qianqian Wang, Guofeng Zhang, Hujun Bao, and
+  Xiaowei Zhou.
+\newblock Neural 3d scene reconstruction with the manhattan-world assumption.
+\newblock In {\em Proceedings of the IEEE/CVF Conference on Computer Vision and
+  Pattern Recognition}, pages 5511--5520, 2022.
+
+\bibitem{harris1988combined}
+Chris Harris, Mike Stephens, et~al.
+\newblock A combined corner and edge detector.
+\newblock In {\em Alvey vision conference}, volume~15, pages 10--5244.
+  Citeseer, 1988.
+
+\bibitem{2003multiple}
+Richard Hartley and Andrew Zisserman.
+\newblock {\em Multiple view geometry in computer vision}.
+\newblock Cambridge university press, 2003.
+
+\bibitem{hartleymultiviewgeometry}
+Richard Hartley and Andrew Zisserman.
+\newblock {\em Multiple View Geometry in Computer Vision}.
+\newblock Cambridge University Press, 2004.
+
+\bibitem{mae}
+Kaiming He, Xinlei Chen, Saining Xie, Yanghao Li, Piotr Doll{\'{a}}r, and
+  Ross~B. Girshick.
+\newblock Masked autoencoders are scalable vision learners.
+\newblock In {\em CVPR}, 2022.
+
+\bibitem{NeO360}
+Muhammad~Zubair Irshad, Sergey Zakharov, Katherine Liu, Vitor Guizilini, Thomas
+  Kollar, Adrien Gaidon, Zsolt Kira, and Rares Ambrus.
+\newblock Neo 360: Neural fields for sparse view synthesis of outdoor scenes.
+\newblock In {\em Proceedings of the IEEE/CVF International Conference on
+  Computer Vision}, pages 9187--9198, 2023.
+
+\bibitem{jiang13}
+Nianjuan Jiang, Zhaopeng Cui, and Ping Tan.
+\newblock A global linear method for camera pose registration.
+\newblock In {\em ICCV}, 2013.
+
+\bibitem{cambridge}
+Alex Kendall, Matthew Grimes, and Roberto Cipolla.
+\newblock {PoseNet: a Convolutional Network for Real-Time {6-DOF} Camera
+  Relocalization}.
+\newblock In {\em ICCV}, 2015.
+
+\bibitem{tandt}
+Arno Knapitsch, Jaesik Park, Qian-Yi Zhou, and Vladlen Koltun.
+\newblock Tanks and temples: Benchmarking large-scale scene reconstruction.
+\newblock {\em ACM Transactions on Graphics}, 36(4), 2017.
+
+\bibitem{tandt_bench}
+Arno Knapitsch, Jaesik Park, Qian-Yi Zhou, and Vladlen Koltun.
+\newblock {Tanks and Temples Online Benchmark}.
+\newblock \url{https://www.tanksandtemples.org/leaderboard/}, 2017.
+\newblock [Online; accessed 19-October-2023].
+
+\bibitem{epnp}
+Vincent Lepetit, Francesc Moreno{-}Noguer, and Pascal Fua.
+\newblock Ep\emph{n}p: An accurate \emph{O}(\emph{n}) solution to the
+  p\emph{n}p problem.
+\newblock {\em IJCV}, 2009.
+
+\bibitem{volsweep}
+Vincent Leroy, Jean{-}S{\'{e}}bastien Franco, and Edmond Boyer.
+\newblock Volume sweeping: Learning photoconsistency for multi-view shape
+  reconstruction.
+\newblock {\em IJCV}, 2021.
+
+\bibitem{li18}
+Kejie Li, Trung Pham, Huangying Zhan, and Ian~D. Reid.
+\newblock Efficient dense point cloud object reconstruction using deformation
+  vector fields.
+\newblock In {\em ECCV}, 2018.
+
+\bibitem{li2020hscnet}
+Xiaotian Li, Shuzhe Wang, Yi Zhao, Jakob Verbeek, and Juho Kannala.
+\newblock Hierarchical scene coordinate classification and regression for
+  visual localization.
+\newblock In {\em CVPR}, 2020.
+
+\bibitem{megadepth}
+Zhengqi Li and Noah Snavely.
+\newblock Megadepth: Learning single-view depth prediction from internet
+  photos.
+\newblock In {\em CVPR}, pages 2041--2050, 2018.
+
+\bibitem{pgcd3d}
+Chen{-}Hsuan Lin, Chen Kong, and Simon Lucey.
+\newblock Learning efficient point cloud generation for dense 3d object
+  reconstruction.
+\newblock In {\em AAAI}, 2018.
+
+\bibitem{barf}
+Chen{-}Hsuan Lin, Wei{-}Chiu Ma, Antonio Torralba, and Simon Lucey.
+\newblock {BARF:} bundle-adjusting neural radiance fields.
+\newblock In {\em ICCV}, 2021.
+
+\bibitem{pixsfm}
+Philipp Lindenberger, Paul{-}Edouard Sarlin, Viktor Larsson, and Marc
+  Pollefeys.
+\newblock Pixel-perfect structure-from-motion with featuremetric refinement.
+\newblock In {\em ICCV}, 2021.
+
+\bibitem{lindenberger2023lightglue}
+Philipp Lindenberger, Paul-Edouard Sarlin, and Marc Pollefeys.
+\newblock Lightglue: Local feature matching at light speed.
+\newblock In {\em ICCV}, 2023.
+
+\bibitem{dist}
+Shaohui Liu, Yinda Zhang, Songyou Peng, Boxin Shi, Marc Pollefeys, and Zhaopeng
+  Cui.
+\newblock Dist: Rendering deep implicit signed distance function with
+  differentiable sphere tracing.
+\newblock In {\em Proceedings of the IEEE/CVF Conference on Computer Vision and
+  Pattern Recognition}, pages 2019--2028, 2020.
+
+\bibitem{adamw}
+Ilya Loshchilov and Frank Hutter.
+\newblock Decoupled weight decay regularization.
+\newblock In {\em ICLR}, 2019.
+
+\bibitem{sift}
+David~G. Lowe.
+\newblock Distinctive image features from scale-invariant keypoints.
+\newblock {\em IJCV}, 2004.
+
+\bibitem{procrustes}
+Bin Luo and Edwin~R. Hancock.
+\newblock Procrustes alignment with the {EM} algorithm.
+\newblock In {\em Computer Analysis of Images and Patterns, CAIP}, volume 1689
+  of {\em Lecture Notes in Computer Science}, pages 623--631. Springer, 1999.
+
+\bibitem{cermvs}
+Zeyu Ma, Zachary Teed, and Jia Deng.
+\newblock Multiview stereo with cascaded epipolar raft.
+\newblock In {\em ECCV}, 2022.
+
+\bibitem{3dlmnet}
+Priyanka Mandikal, Navaneet~K. L., Mayank Agarwal, and Venkatesh~Babu
+  Radhakrishnan.
+\newblock 3d-lmnet: Latent embedding matching for accurate and diverse 3d point
+  cloud reconstruction from a single image.
+\newblock In {\em BMVC}, 2018.
+
+\bibitem{densepcr}
+Priyanka Mandikal and Venkatesh~Babu Radhakrishnan.
+\newblock Dense 3d point cloud reconstruction using a deep pyramid network.
+\newblock In {\em WACV}, 2019.
+
+\bibitem{Nerf-in-wild}
+Ricardo Martin-Brualla, Noha Radwan, Mehdi~SM Sajjadi, Jonathan~T Barron,
+  Alexey Dosovitskiy, and Daniel Duckworth.
+\newblock Nerf in the wild: Neural radiance fields for unconstrained photo
+  collections.
+\newblock In {\em Proceedings of the IEEE/CVF Conference on Computer Vision and
+  Pattern Recognition}, pages 7210--7219, 2021.
+
+\bibitem{MIFDB16}
+N. Mayer, E. Ilg, P. H{\"a}usser, P. Fischer, D. Cremers, A. Dosovitskiy, and
+  T. Brox.
+\newblock A large dataset to train convolutional networks for disparity,
+  optical flow, and scene flow estimation.
+\newblock In {\em CVPR}, 2016.
+
+\bibitem{gnerf}
+Quan Meng, Anpei Chen, Haimin Luo, Minye Wu, Hao Su, Lan Xu, Xuming He, and
+  Jingyi Yu.
+\newblock Gnerf: Gan-based neural radiance field without posed camera.
+\newblock In {\em ICCV}, 2021.
+
+\bibitem{neat}
+Xiaoxu Meng, Weikai Chen, and Bo Yang.
+\newblock Neat: Learning neural implicit surfaces with arbitrary topologies
+  from multi-view images.
+\newblock In {\em CVPR}, 2023.
+
+\bibitem{nerf}
+Ben Mildenhall, Pratul~P. Srinivasan, Matthew Tancik, Jonathan~T. Barron, Ravi
+  Ramamoorthi, and Ren Ng.
+\newblock Nerf: Representing scenes as neural radiance fields for view
+  synthesis.
+\newblock In {\em ECCV}, 2020.
+
+\bibitem{mur2015orb}
+Raul Mur-Artal, Jose Maria~Martinez Montiel, and Juan~D Tardos.
+\newblock Orb-slam: a versatile and accurate monocular slam system.
+\newblock {\em IEEE transactions on robotics}, 2015.
+
+\bibitem{newcombe11dtam}
+Richard~A. Newcombe, Steven Lovegrove, and Andrew~J. Davison.
+\newblock {DTAM:} dense tracking and mapping in real-time.
+\newblock In {\em ICCV}, pages 2320--2327, 2011.
+
+\bibitem{niemeyer2020differentiable}
+Michael Niemeyer, Lars Mescheder, Michael Oechsle, and Andreas Geiger.
+\newblock Differentiable volumetric rendering: Learning implicit 3d
+  representations without 3d supervision.
+\newblock In {\em Proceedings of the IEEE/CVF Conference on Computer Vision and
+  Pattern Recognition}, pages 3504--3515, 2020.
+
+\bibitem{dvr}
+Michael Niemeyer, Lars~M. Mescheder, Michael Oechsle, and Andreas Geiger.
+\newblock Differentiable volumetric rendering: Learning implicit 3d
+  representations without 3d supervision.
+\newblock In {\em CVPR}, 2020.
+
+\bibitem{unisurf}
+Michael Oechsle, Songyou Peng, and Andreas Geiger.
+\newblock {UNISURF:} unifying neural implicit surfaces and radiance fields for
+  multi-view reconstruction.
+\newblock In {\em ICCV}, 2021.
+
+\bibitem{dino_v2}
+Maxime Oquab, Timoth{\'{e}}e Darcet, Th{\'{e}}o Moutakanni, Huy Vo, Marc
+  Szafraniec, Vasil Khalidov, Pierre Fernandez, Daniel Haziza, Francisco Massa,
+  Alaaeldin El{-}Nouby, Mahmoud Assran, Nicolas Ballas, Wojciech Galuba,
+  Russell Howes, Po{-}Yao Huang, Shang{-}Wen Li, Ishan Misra, Michael~G.
+  Rabbat, Vasu Sharma, Gabriel Synnaeve, Hu Xu, Herv{\'{e}} J{\'{e}}gou, Julien
+  Mairal, Patrick Labatut, Armand Joulin, and Piotr Bojanowski.
+\newblock Dinov2: Learning robust visual features without supervision.
+\newblock {\em arXiv preprint arXiv:2304.07193}, 2023.
+
+\bibitem{ozyecsil2017survey}
+Onur {\"O}zye{\c{s}}il, Vladislav Voroninski, Ronen Basri, and Amit Singer.
+\newblock A survey of structure from motion*.
+\newblock {\em Acta Numerica}, 26:305--364, 2017.
+
+\bibitem{palazzo19refusion}
+Emanuele Palazzolo, Jens Behley, Philipp Lottes, Philippe Gigu{\`{e}}re, and
+  Cyrill Stachniss.
+\newblock Refusion: 3d reconstruction in dynamic environments for {RGB-D}
+  cameras exploiting residuals.
+\newblock In {\em 2{IEEE/RSJ} International Conference on Intelligent Robots
+  and Systems (IROS)}, pages 7855--7862, 2019.
+
+\bibitem{deepsdf}
+Jeong~Joon Park, Peter Florence, Julian Straub, Richard Newcombe, and Steven
+  Lovegrove.
+\newblock Deepsdf: Learning continuous signed distance functions for shape
+  representation.
+\newblock In {\em The IEEE Conference on Computer Vision and Pattern
+  Recognition (CVPR)}, June 2019.
+
+\bibitem{pautrat_suarez_2023_gluestick}
+R{\'e}mi Pautrat, Iago Su{\'a}rez, Yifan Yu, Marc Pollefeys, and Viktor
+  Larsson.
+\newblock {GlueStick}: Robust image matching by sticking points and lines
+  together.
+\newblock In {\em ICCV}, 2023.
+
+\bibitem{PavlloKHL21}
+Dario Pavllo, Jonas Kohler, Thomas Hofmann, and Aur{\'{e}}lien Lucchi.
+\newblock Learning generative models of textured 3d meshes from real-world
+  images.
+\newblock In {\em ICCV}, 2021.
+
+\bibitem{PavlloSHML20}
+Dario Pavllo, Graham Spinks, Thomas Hofmann, Marie{-}Francine Moens, and
+  Aur{\'{e}}lien Lucchi.
+\newblock Convolutional generation of textured 3d meshes.
+\newblock In {\em NeurIPS}, 2020.
+
+\bibitem{shapefromsingleimg23}
+Dario Pavllo, David~Joseph Tan, Marie-Julie Rakotosaona, and Federico Tombari.
+\newblock Shape, pose, and appearance from a single image via bootstrapped
+  radiance field inversion.
+\newblock In {\em CVPR}, 2023.
+
+\bibitem{unimvsnet}
+Rui Peng, Rongjie Wang, Zhenyu Wang, Yawen Lai, and Ronggang Wang.
+\newblock Rethinking depth estimation for multi-view stereo: {A} unified
+  representation.
+\newblock In {\em CVPR}, 2022.
+
+\bibitem{peppa2018archaeological}
+MV Peppa, JP Mills, KD Fieber, I Haynes, S Turner, A Turner, M Douglas, and PG
+  Bryan.
+\newblock Archaeological feature detection from archive aerial photography with
+  a sfm-mvs and image enhancement pipeline.
+\newblock {\em The International Archives of the Photogrammetry, Remote Sensing
+  and Spatial Information Sciences}, 42:869--875, 2018.
+
+\bibitem{weiszfeld}
+Frank Plastria.
+\newblock {\em The Weiszfeld Algorithm: Proof, Amendments, and Extensions},
+  pages 357--389.
+\newblock Springer US, 2011.
+
+\bibitem{image2mesh}
+Jhony~K. Pontes, Chen Kong, Sridha Sridharan, Simon Lucey, Anders~P. Eriksson,
+  and Clinton Fookes.
+\newblock Image2mesh: {A} learning framework for single image 3d
+  reconstruction.
+\newblock In {\em ACCV}, 2018.
+
+\bibitem{pointnet}
+Charles~Ruizhongtai Qi, Hao Su, Kaichun Mo, and Leonidas~J. Guibas.
+\newblock Pointnet: Deep learning on point sets for 3d classification and
+  segmentation.
+\newblock In {\em CVPR}, pages 77--85, 2017.
+
+\bibitem{dpt}
+Ren\'{e} Ranftl, Alexey Bochkovskiy, and Vladlen Koltun.
+\newblock Vision transformers for dense prediction.
+\newblock In {\em ICCV}, 2021.
+
+\bibitem{ranftl2020robust}
+René Ranftl, Katrin Lasinger, David Hafner, Konrad Schindler, and Vladlen
+  Koltun.
+\newblock Towards robust monocular depth estimation: Mixing datasets for
+  zero-shot cross-dataset transfer.
+\newblock {\em CoRR}, 1907.01341/abs, 2020.
+
+\bibitem{ranjan2019competitive}
+Anurag Ranjan, Varun Jampani, Lukas Balles, Kihwan Kim, Deqing Sun, Jonas
+  Wulff, and Michael~J Black.
+\newblock Competitive collaboration: Joint unsupervised learning of depth,
+  camera motion, optical flow and motion segmentation.
+\newblock In {\em Proceedings of the IEEE/CVF conference on computer vision and
+  pattern recognition}, pages 12240--12249, 2019.
+
+\bibitem{co3d}
+Jeremy Reizenstein, Roman Shapovalov, Philipp Henzler, Luca Sbordone, Patrick
+  Labatut, and David Novotn{\'{y}}.
+\newblock Common objects in 3d: Large-scale learning and evaluation of
+  real-life 3d category reconstruction.
+\newblock In {\em ICCV}, pages 10881--10891, 2021.
+
+\bibitem{apgem}
+Jerome Revaud, Jon Almaz{\'a}n, Rafael~S Rezende, and Cesar Roberto~de Souza.
+\newblock Learning with average precision: Training image retrieval with a
+  listwise loss.
+\newblock In {\em ICCV}, 2019.
+
+\bibitem{sacreg}
+Jerome Revaud, Yohann Cabon, Romain Brégier, JongMin Lee, and Philippe
+  Weinzaepfel.
+\newblock {SACReg}: Scene-agnostic coordinate regression for visual
+  localization.
+\newblock {\em CoRR}, abs/2307.11702, 2023.
+
+\bibitem{r2d2}
+J{\'{e}}r{\^{o}}me Revaud, C{\'{e}}sar~Roberto de Souza, Martin Humenberger,
+  and Philippe Weinzaepfel.
+\newblock {R2D2:} reliable and repeatable detector and descriptor.
+\newblock In {\em Neurips}, pages 12405--12415, 2019.
+
+\bibitem{matryoshkanet}
+Stephan~R. Richter and Stefan Roth.
+\newblock Matryoshka networks: Predicting 3d geometry via nested shape layers.
+\newblock In {\em CVPR}, 2018.
+
+\bibitem{rosten2006machine}
+Edward Rosten and Tom Drummond.
+\newblock Machine learning for high-speed corner detection.
+\newblock In {\em ECCV}. Springer, 2006.
+
+\bibitem{superglue}
+Paul{-}Edouard Sarlin, Daniel DeTone, Tomasz Malisiewicz, and Andrew
+  Rabinovich.
+\newblock Superglue: Learning feature matching with graph neural networks.
+\newblock In {\em CVPR}, pages 4937--4946, 2020.
+
+\bibitem{hfnet}
+Paul-Edouard Sarlin, Cesar Cadena, Roland Siegwart, and Marcin Dymczyk.
+\newblock From coarse to fine: Robust hierarchical localization at large scale.
+\newblock In {\em CVPR}, 2019.
+
+\bibitem{sarlin21pixloc}
+Paul-Edouard Sarlin, Ajaykumar Unagar, Måns Larsson, Hugo Germain, Carl Toft,
+  Victor Larsson, Marc Pollefeys, Vincent Lepetit, Lars Hammarstrand, Fredrik
+  Kahl, and Torsten Sattler.
+\newblock {Back to the Feature: Learning Robust Camera Localization from Pixels
+  to Pose}.
+\newblock In {\em CVPR}, 2021.
+
+\bibitem{SattlerPriorityLoc2017}
+Torsten Sattler, Bastian Leibe, and Leif Kobbelt.
+\newblock Efficient \& effective prioritized matching for large-scale
+  image-based localization.
+\newblock {\em IEEE trans. PAMI}, 2017.
+
+\bibitem{Savva_2019_ICCV}
+Manolis Savva, Abhishek Kadian, Oleksandr Maksymets, Yili Zhao, Erik Wijmans,
+  Bhavana Jain, Julian Straub, Jia Liu, Vladlen Koltun, Jitendra Malik, Devi
+  Parikh, and Dhruv Batra.
+\newblock Habitat: A platform for embodied ai research.
+\newblock In {\em ICCV}, 2019.
+
+\bibitem{r3d3}
+Aron Schmied, Tobias Fischer, Martin Danelljan, Marc Pollefeys, and Fisher Yu.
+\newblock {R3D3:} dense 3d reconstruction of dynamic scenes from multiple
+  cameras.
+\newblock {\em CoRR}, abs/2308.14713, 2023.
+
+\bibitem{colmapsfm}
+Johannes~Lutz Sch\"{o}nberger and Jan-Michael Frahm.
+\newblock Structure-from-motion revisited.
+\newblock In {\em Conference on Computer Vision and Pattern Recognition
+  (CVPR)}, 2016.
+
+\bibitem{colmapmvs}
+Johannes~Lutz Sch\"{o}nberger, Enliang Zheng, Marc Pollefeys, and Jan-Michael
+  Frahm.
+\newblock Pixelwise view selection for unstructured multi-view stereo.
+\newblock In {\em ECCV}, 2016.
+
+\bibitem{eth3d_bench}
+Thomas Sch\"ops, Johannes~L. Sch\"onberger, Silvano Galliani, Torsten Sattler,
+  Konrad Schindler, Marc Pollefeys, and Andreas Geiger.
+\newblock {ETH3D Online Benchmark}.
+\newblock \url{https://www.eth3d.net/high_res_multi_view}, 2017.
+\newblock [Online; accessed 19-October-2023].
+
+\bibitem{eth3d}
+Thomas Sch\"ops, Johannes~L. Sch\"onberger, Silvano Galliani, Torsten Sattler,
+  Konrad Schindler, Marc Pollefeys, and Andreas Geiger.
+\newblock A multi-view stereo benchmark with high-resolution images and
+  multi-camera videos.
+\newblock In {\em CVPR}, 2017.
+
+\bibitem{robust_mvd}
+Philipp Schr{\"{o}}ppel, Jan Bechtold, Artemij Amiranashvili, and Thomas Brox.
+\newblock A benchmark and a baseline for robust multi-view depth estimation.
+\newblock In {\em 3DV}, pages 637--645, 2022.
+
+\bibitem{shan2014occluding}
+Qi Shan, Brian Curless, Yasutaka Furukawa, Carlos Hernandez, and Steven~M
+  Seitz.
+\newblock Occluding contours for multi-view stereo.
+\newblock In {\em CVPR}, pages 4002--4009, 2014.
+
+\bibitem{shi21_3dretr}
+Zai Shi, Zhao Meng, Yiran Xing, Yunpu Ma, and Roger Wattenhofer.
+\newblock 3d-retr: End-to-end single and multi-view 3d reconstruction with
+  transformers.
+\newblock In {\em BMVC}, page 405, 2021.
+
+\bibitem{shin18}
+Daeyun Shin, Charless~C. Fowlkes, and Derek Hoiem.
+\newblock Pixels, voxels, and views: {A} study of shape representations for
+  single view 3d object shape prediction.
+\newblock In {\em CVPR}, 2018.
+
+\bibitem{7scenes}
+Jamie Shotton, Ben Glocker, Christopher Zach, Shahram Izadi, Antonio Criminisi,
+  and Andrew~W. Fitzgibbon.
+\newblock Scene coordinate regression forests for camera relocalization in
+  {RGB-D} images.
+\newblock In {\em CVPR}, pages 2930--2937, 2013.
+
+\bibitem{silberman12nyu}
+Nathan Silberman, Derek Hoiem, Pushmeet Kohli, and Rob Fergus.
+\newblock Indoor segmentation and support inference from {RGBD} images.
+\newblock In {\em ECCV}, pages 746--760, 2012.
+
+\bibitem{smith2023flowcam}
+Cameron Smith, Yilun Du, Ayush Tewari, and Vincent Sitzmann.
+\newblock Flowcam: Training generalizable 3d radiance fields without camera
+  poses via pixel-aligned scene flow, 2023.
+
+\bibitem{spencer2023kick}
+Jaime Spencer, Chris Russell, Simon Hadfield, and Richard Bowden.
+\newblock Kick back \& relax: Learning to reconstruct the world by watching
+  slowtv.
+\newblock In {\em ICCV}, 2023.
+
+\bibitem{divandimp}
+Riccardo Spezialetti, David~Joseph Tan, Alessio Tonioni, Keisuke Tateno, and
+  Federico Tombari.
+\newblock A divide et impera approach for 3d shape reconstruction from multiple
+  views.
+\newblock In {\em 3DV}, 2020.
+
+\bibitem{sturm12benchmark}
+J{\"{u}}rgen Sturm, Nikolas Engelhard, Felix Endres, Wolfram Burgard, and
+  Daniel Cremers.
+\newblock A benchmark for the evaluation of {RGB-D} {SLAM} systems.
+\newblock In {\em {IEEE/RSJ} International Conference on Intelligent Robots and
+  Systems (IROS)}, pages 573--580. {IEEE}, 2012.
+
+\bibitem{sun2021loftr}
+Jiaming Sun, Zehong Shen, Yuang Wang, Hujun Bao, and Xiaowei Zhou.
+\newblock {LoFTR}: Detector-free local feature matching with transformers.
+\newblock {\em CVPR}, 2021.
+
+\bibitem{sun2022scdepthv3}
+Libo Sun, Jia-Wang Bian, Huangying Zhan, Wei Yin, Ian Reid, and Chunhua Shen.
+\newblock Sc-depthv3: Robust self-supervised monocular depth estimation for
+  dynamic scenes.
+\newblock {\em CoRR}, 2211.03660, 2022.
+
+\bibitem{Sun_2020_CVPR}
+Pei Sun, Henrik Kretzschmar, Xerxes Dotiwalla, Aurelien Chouard, Vijaysai
+  Patnaik, Paul Tsui, James Guo, Yin Zhou, Yuning Chai, Benjamin Caine, Vijay
+  Vasudevan, Wei Han, Jiquan Ngiam, Hang Zhao, Aleksei Timofeev, Scott
+  Ettinger, Maxim Krivokon, Amy Gao, Aditya Joshi, Yu Zhang, Jonathon Shlens,
+  Zhifeng Chen, and Dragomir Anguelov.
+\newblock Scalability in perception for autonomous driving: Waymo open dataset.
+\newblock In {\em CVPR}, June 2020.
+
+\bibitem{tang2018ba}
+Chengzhou Tang and Ping Tan.
+\newblock Ba-net: Dense bundle adjustment network.
+\newblock {\em Proceedings of the International Conference on Learning
+  Representations}, 2018.
+
+\bibitem{tang21}
+Shitao Tang, Chengzhou Tang, Rui Huang, Siyu Zhu, and Ping Tan.
+\newblock Learning camera localization via dense scene matching.
+\newblock In {\em CVPR}, 2021.
+
+\bibitem{neumap}
+Shitao Tang, Sicong Tang, Andrea Tagliasacchi, Ping Tan, and Yasutaka Furukawa.
+\newblock Neumap: Neural coordinate mapping by auto-transdecoder for camera
+  localization.
+\newblock In {\em CVPR}, 2023.
+
+\bibitem{tang2022quadtree}
+Shitao Tang, Jiahui Zhang, Siyu Zhu, and Ping Tan.
+\newblock Quadtree attention for vision transformers.
+\newblock {\em ICLR}, 2022.
+
+\bibitem{tatarchenko16}
+Maxim Tatarchenko, Alexey Dosovitskiy, and Thomas Brox.
+\newblock Multi-view 3d models from single images with a convolutional network.
+\newblock In {\em ECCV}, 2016.
+
+\bibitem{ogn}
+Maxim Tatarchenko, Alexey Dosovitskiy, and Thomas Brox.
+\newblock Octree generating networks: Efficient convolutional architectures for
+  high-resolution 3d outputs.
+\newblock In {\em ICCV}, 2017.
+
+\bibitem{tatarchenko19}
+Maxim Tatarchenko, Stephan~R. Richter, Ren{\'{e}} Ranftl, Zhuwen Li, Vladlen
+  Koltun, and Thomas Brox.
+\newblock What do single-view 3d reconstruction networks learn?
+\newblock In {\em CVPR}, 2019.
+
+\bibitem{cnn-slam}
+Keisuke Tateno, Federico Tombari, Iro Laina, and Nassir Navab.
+\newblock {CNN-SLAM:} real-time dense monocular {SLAM} with learned depth
+  prediction.
+\newblock In {\em CVPR}, 2017.
+
+\bibitem{deepv2d}
+Zachary Teed and Jia Deng.
+\newblock Deepv2d: Video to depth with differentiable structure from motion.
+\newblock In {\em ICLR}, 2020.
+
+\bibitem{teed21droid-slam}
+Zachary Teed and Jia Deng.
+\newblock {DROID-SLAM:} deep visual {SLAM} for monocular, stereo, and {RGB-D}
+  cameras.
+\newblock In {\em NeurIPS}, pages 16558--16569, 2021.
+
+\bibitem{thrun2002probabilistic}
+Sebastian Thrun.
+\newblock Probabilistic robotics.
+\newblock {\em Communications of the ACM}, 45(3):52--57, 2002.
+
+\bibitem{tola}
+Engin Tola, Christoph Strecha, and Pascal Fua.
+\newblock Efficient large-scale multi-view stereo for ultra high-resolution
+  image sets.
+\newblock {\em Mach. Vis. Appl.}, 2012.
+
+\bibitem{disk}
+Micha{\l} Tyszkiewicz, Pascal Fua, and Eduard Trulls.
+\newblock Disk: Learning local features with policy gradient.
+\newblock {\em Advances in Neural Information Processing Systems},
+  33:14254--14265, 2020.
+
+\bibitem{demon}
+Benjamin Ummenhofer, Huizhong Zhou, Jonas Uhrig, Nikolaus Mayer, Eddy Ilg,
+  Alexey Dosovitskiy, and Thomas Brox.
+\newblock {DeMoN}: Depth and motion network for learning monocular stereo.
+\newblock In {\em CVPR}, pages 5622--5631, 2017.
+
+\bibitem{confnet18}
+Sheng Wan, Tung-Yu Wu, Wing~H. Wong, and Chen-Yi Lee.
+\newblock Confnet: Predict with confidence.
+\newblock In {\em IEEE Intern. Conf.on Acoustics, Speech and Signal Processing
+  (ICASSP)}, pages 2921--2925, 2018.
+
+\bibitem{wang21multiview}
+Dan Wang, Xinrui Cui, Xun Chen, Zhengxia Zou, Tianyang Shi, Septimiu Salcudean,
+  Z.~Jane Wang, and Rabab Ward.
+\newblock Multi-view 3d reconstruction with transformers.
+\newblock In {\em ICCV}, pages 5702--5711, 2021.
+
+\bibitem{pathcmatchnet}
+Fangjinhua Wang, Silvano Galliani, Christoph Vogel, Pablo Speciale, and Marc
+  Pollefeys.
+\newblock Patchmatchnet: Learned multi-view patchmatch stereo.
+\newblock In {\em CVPR}, pages 14194--14203, 2021.
+
+\bibitem{posediffusion}
+Jianyuan Wang, Christian Rupprecht, and David Novotn{\'{y}}.
+\newblock Posediffusion: Solving pose estimation via diffusion-aided bundle
+  adjustment.
+\newblock In {\em ICCV}, 2023.
+
+\bibitem{mvpc}
+Jinglu Wang, Bo Sun, and Yan Lu.
+\newblock Mvpnet: Multi-view point regression networks for 3d object
+  reconstruction from {A} single image.
+\newblock In {\em AAAI}, 2019.
+
+\bibitem{wang2021deep}
+Jianyuan Wang, Yiran Zhong, Yuchao Dai, Stan Birchfield, Kaihao Zhang, Nikolai
+  Smolyanskiy, and Hongdong Li.
+\newblock Deep two-view structure-from-motion revisited.
+\newblock In {\em Proceedings of the IEEE/CVF conference on Computer Vision and
+  Pattern Recognition}, pages 8953--8962, 2021.
+
+\bibitem{neus}
+Peng Wang, Lingjie Liu, Yuan Liu, Christian Theobalt, Taku Komura, and Wenping
+  Wang.
+\newblock Neus: Learning neural implicit surfaces by volume rendering for
+  multi-view reconstruction.
+\newblock In {\em NeurIPS}, 2021.
+
+\bibitem{wang2021neus}
+Peng Wang, Lingjie Liu, Yuan Liu, Christian Theobalt, Taku Komura, and Wenping
+  Wang.
+\newblock Neus: Learning neural implicit surfaces by volume rendering for
+  multi-view reconstruction.
+\newblock {\em NeurIPS}, 2021.
+
+\bibitem{Wang_2023_ICCV}
+Shuzhe Wang, Juho Kannala, Marc Pollefeys, and Daniel Barath.
+\newblock Guiding local feature matching with surface curvature.
+\newblock In {\em Proceedings of the IEEE/CVF International Conference on
+  Computer Vision (ICCV)}, pages 17981--17991, October 2023.
+
+\bibitem{hfneus}
+Yiqun Wang, Ivan Skorokhodov, and Peter Wonka.
+\newblock Hf-neus: Improved surface reconstruction using high-frequency
+  details.
+\newblock In {\em NeurIPS}, 2022.
+
+\bibitem{apdmvs}
+Yuesong Wang, Zhaojie Zeng, Tao Guan, Wei Yang, Zhuo Chen, Wenkai Liu, Luoyuan
+  Xu, and Yawei Luo.
+\newblock Adaptive patch deformation for textureless-resilient multi-view
+  stereo.
+\newblock In {\em CVPR}, 2023.
+
+\bibitem{nerfingmvs}
+Yi Wei, Shaohui Liu, Yongming Rao, Wang Zhao, Jiwen Lu, and Jie Zhou.
+\newblock Nerfingmvs: Guided optimization of neural radiance fields for indoor
+  multi-view stereo.
+\newblock In {\em ICCV}, 2021.
+
+\bibitem{croco_v2}
+Philippe Weinzaepfel, Thomas Lucas, Vincent Leroy, Yohann Cabon, Vaibhav Arora,
+  Romain Br{\'e}gier, Gabriela Csurka, Leonid Antsfeld, Boris Chidlovskii, and
+  J{\'e}r{\^o}me Revaud.
+\newblock {CroCo v2: Improved Cross-view Completion Pre-training for Stereo
+  Matching and Optical Flow}.
+\newblock In {\em ICCV}, 2023.
+
+\bibitem{croco}
+{Weinzaepfel, Philippe and Leroy, Vincent and Lucas, Thomas and Br\'egier,
+  Romain and Cabon, Yohann and Arora, Vaibhav and Antsfeld, Leonid and
+  Chidlovskii, Boris and Csurka, Gabriela and Revaud J\'er\^ome}.
+\newblock {CroCo: Self-Supervised Pre-training for 3D Vision Tasks by
+  Cross-View Completion}.
+\newblock In {\em {NeurIPS}}, 2022.
+
+\bibitem{synsyn}
+Olivia Wiles, Georgia Gkioxari, Richard Szeliski, and Justin Johnson.
+\newblock Synsin: End-to-end view synthesis from a single image.
+\newblock In {\em CVPR}, 2020.
+
+\bibitem{sc_wls_eccv2022}
+Xin Wu, Hao Zhao, Shunkai Li, Yingdian Cao, and Hongbin Zha.
+\newblock Sc-wls: Towards interpretable feed-forward camera re-localization.
+\newblock In {\em ECCV}, 2022.
+
+\bibitem{xiao2023level}
+Yuxi Xiao, Nan Xue, Tianfu Wu, and Gui-Song Xia.
+\newblock {Level-S$^2$fM: Structure From Motion on Neural Level Set of Implicit
+  Surfaces}.
+\newblock In {\em Proceedings of the IEEE/CVF Conference on Computer Vision and
+  Pattern Recognition}, 2023.
+
+\bibitem{pix2vox}
+Haozhe Xie, Hongxun Yao, Xiaoshuai Sun, Shangchen Zhou, and Shengping Zhang.
+\newblock Pix2vox: Context-aware 3d reconstruction from single and multi-view
+  images.
+\newblock In {\em ICCV}, 2019.
+
+\bibitem{pix2vox++}
+Haozhe Xie, Hongxun Yao, Shengping Zhang, Shangchen Zhou, and Wenxiu Sun.
+\newblock Pix2vox++: Multi-scale context-aware 3d object reconstruction from
+  single and multiple images.
+\newblock {\em IJCV}, 2020.
+
+\bibitem{xu2023frozenrecon}
+Guangkai Xu, Wei Yin, Hao Chen, Chunhua Shen, Kai Cheng, and Feng Zhao.
+\newblock Frozenrecon: Pose-free 3d scene reconstruction with frozen depth
+  models.
+\newblock In {\em ICCV}, 2023.
+
+\bibitem{cider}
+Qingshan Xu and Wenbing Tao.
+\newblock Learning inverse depth regression for multi-view stereo with
+  correlation cost volume.
+\newblock In {\em AAAI}, 2020.
+
+\bibitem{cvp-mvsnet}
+Jiayu Yang, Wei Mao, Jos{\'{e}}~M. {\'{A}}lvarez, and Miaomiao Liu.
+\newblock Cost volume pyramid based depth inference for multi-view stereo.
+\newblock In {\em CVPR}, pages 4876--4885, 2020.
+
+\bibitem{sanet}
+Luwei Yang, Ziqian Bai, Chengzhou Tang, Honghua Li, Yasutaka Furukawa, and Ping
+  Tan.
+\newblock Sanet: Scene agnostic network for camera localization.
+\newblock In {\em ICCV}, 2019.
+
+\bibitem{MVS2D}
+Zhenpei Yang, Zhile Ren, Qi Shan, and Qixing Huang.
+\newblock {MVS2D:} efficient multiview stereo via attention-driven 2d
+  convolutions.
+\newblock In {\em CVPR}, pages 8564--8574, 2022.
+
+\bibitem{mvsnet}
+Yao Yao, Zixin Luo, Shiwei Li, Tian Fang, and Long Quan.
+\newblock Mvsnet: Depth inference for unstructured multi-view stereo.
+\newblock In {\em ECCV}, 2018.
+
+\bibitem{blendedMVS}
+Yao Yao, Zixin Luo, Shiwei Li, Jingyang Zhang, Yufan Ren, Lei Zhou, Tian Fang,
+  and Long Quan.
+\newblock Blendedmvs: {A} large-scale dataset for generalized multi-view stereo
+  networks.
+\newblock In {\em CVPR}, pages 1787--1796, 2020.
+
+\bibitem{idr}
+Lior Yariv, Yoni Kasten, Dror Moran, Meirav Galun, Matan Atzmon, Ronen Basri,
+  and Yaron Lipman.
+\newblock Multiview neural surface reconstruction by disentangling geometry and
+  appearance.
+\newblock In {\em NeurIPS}, 2020.
+
+\bibitem{dmvsnet}
+Xinyi Ye, Weiyue Zhao, Tianqi Liu, Zihao Huang, Zhiguo Cao, and Xin Li.
+\newblock Constraining depth map geometry for multi-view stereo: {A} dual-depth
+  approach with saddle-shaped depth cells.
+\newblock {\em ICCV}, 2023.
+
+\bibitem{ec-sfm}
+Zhichao Ye, Chong Bao, Xin Zhou, Haomin Liu, Hujun Bao, and Guofeng Zhang.
+\newblock Ec-sfm: Efficient covisibility-based structure-from-motion for both
+  sequential and unordered images.
+\newblock {\em CoRR}, abs/2302.10544, 2023.
+
+\bibitem{scannet++}
+Chandan Yeshwanth, Yueh-Cheng Liu, Matthias Nie{\ss}ner, and Angela Dai.
+\newblock Scannet++: A high-fidelity dataset of 3d indoor scenes.
+\newblock In {\em Proceedings of the International Conference on Computer
+  Vision ({ICCV})}, 2023.
+
+\bibitem{yi2016lift}
+Kwang~Moo Yi, Eduard Trulls, Vincent Lepetit, and Pascal Fua.
+\newblock Lift: Learned invariant feature transform.
+\newblock In {\em Computer Vision--ECCV 2016: 14th European Conference,
+  Amsterdam, The Netherlands, October 11-14, 2016, Proceedings, Part VI 14},
+  pages 467--483. Springer, 2016.
+
+\bibitem{metric3d}
+Wei Yin, Chi Zhang, Hao Chen, Zhipeng Cai, Gang Yu, Kaixuan Wang, Xiaozhi Chen,
+  and Chunhua Shen.
+\newblock Metric3d: Towards zero-shot metric 3d prediction from a single image.
+\newblock In {\em ICCV}, 2023.
+
+\bibitem{yin2022accurate}
+Wei Yin, Jianming Zhang, Oliver Wang, Simon Niklaus, Simon Chen, Yifan Liu, and
+  Chunhua Shen.
+\newblock Towards accurate reconstruction of 3d scene shape from a single
+  monocular image, 2022.
+
+\bibitem{yin2022towards}
+Wei Yin, Jianming Zhang, Oliver Wang, Simon Niklaus, Simon Chen, Yifan Liu, and
+  Chunhua Shen.
+\newblock Towards accurate reconstruction of 3d scene shape from a single
+  monocular image.
+\newblock {\em IEEE Transactions on Pattern Analysis and Machine Intelligence
+  (TPAMI)}, 2022.
+
+\bibitem{leres21}
+Wei Yin, Jianming Zhang, Oliver Wang, Simon Niklaus, Long Mai, Simon Chen, and
+  Chunhua Shen.
+\newblock Learning to recover 3d scene shape from a single image.
+\newblock In {\em CVPR}, 2020.
+
+\bibitem{yin2018geonet}
+Zhichao Yin and Jianping Shi.
+\newblock Geonet: Unsupervised learning of dense depth, optical flow and camera
+  pose.
+\newblock In {\em Proceedings of the IEEE conference on computer vision and
+  pattern recognition}, pages 1983--1992, 2018.
+
+\bibitem{monosdf}
+Zehao Yu, Songyou Peng, Michael Niemeyer, Torsten Sattler, and Andreas Geiger.
+\newblock Monosdf: Exploring monocular geometric cues for neural implicit
+  surface reconstruction.
+\newblock {\em Advances in neural information processing systems},
+  35:25018--25032, 2022.
+
+\bibitem{newcrf22}
+Weihao Yuan, Xiaodong Gu, Zuozhuo Dai, Siyu Zhu, and Ping Tan.
+\newblock Neural window fully-connected crfs for monocular depth estimation.
+\newblock In {\em CVPR}, pages 3906--3915, 2022.
+
+\bibitem{openmvs}
+Zhaojie Zeng.
+\newblock {OpenMVS}.
+\newblock \url{https://github.com/cdcseacave/openMVS}, 2015.
+\newblock [Online; accessed 19-October-2023].
+
+\bibitem{vis-mvsnet}
+Jingyang Zhang, Shiwei Li, Zixin Luo, Tian Fang, and Yao Yao.
+\newblock Vis-mvsnet: Visibility-aware multi-view stereo network.
+\newblock {\em Int. J. Comput. Vis.}, 131(1):199--214, 2023.
+
+\bibitem{relpose}
+Jason~Y. Zhang, Deva Ramanan, and Shubham Tulsiani.
+\newblock Relpose: Predicting probabilistic relative rotation for single
+  objects in the wild.
+\newblock In Shai Avidan, Gabriel~J. Brostow, Moustapha Ciss{\'{e}},
+  Giovanni~Maria Farinella, and Tal Hassner, editors, {\em ECCV}, pages
+  592--611, 2022.
+
+\bibitem{nerf++}
+Kai Zhang, Gernot Riegler, Noah Snavely, and Vladlen Koltun.
+\newblock Nerf++: Analyzing and improving neural radiance fields.
+\newblock {\em arXiv preprint arXiv:2010.07492}, 2020.
+
+\bibitem{Zhang_2023_ICCV}
+Youmin Zhang, Fabio Tosi, Stefano Mattoccia, and Matteo Poggi.
+\newblock {GO-SLAM}: Global optimization for consistent 3d instant
+  reconstruction.
+\newblock In {\em ICCV}, pages 3727--3737, October 2023.
+
+\bibitem{geomvsnet}
+Zhe Zhang, Rui Peng, Yuxi Hu, and Ronggang Wang.
+\newblock Geomvsnet: Learning multi-view stereo with geometry perception.
+\newblock In {\em CVPR}, 2023.
+
+\bibitem{zhao21progressive}
+Chen Zhao, Yixiao Ge, Feng Zhu, Rui Zhao, Hongsheng Li, and Mathieu Salzmann.
+\newblock Progressive correspondence pruning by consensus learning.
+\newblock In {\em ICCV}, 2021.
+
+\bibitem{zhao22monovit}
+Chaoqiang Zhao, Youmin Zhang, Matteo Poggi, Fabio Tosi, Xianda Guo, Zheng Zhu,
+  Guan Huang, Yang Tang, and Stefano Mattoccia.
+\newblock {MonoViT}: Self-supervised monocular depth estimation with a vision
+  transformer.
+\newblock In {\em International Conference on 3D Vision (3DV)}, sep 2022.
+
+\bibitem{zhao23geofill}
+Yunhan Zhao, Connelly Barnes, Yuqian Zhou, Eli Shechtman, Sohrab Amirghodsi,
+  and Charless~C. Fowlkes.
+\newblock Geofill: Reference-based image inpainting with better geometric
+  understanding.
+\newblock In {\em WACV}, pages 1776--1786, 2023.
+
+\bibitem{deeptam}
+Huizhong Zhou, Benjamin Ummenhofer, and Thomas Brox.
+\newblock {DeepTAM}: Deep tracking and mapping with convolutional neural
+  networks.
+\newblock {\em Int. J. Comput. Vis.}, 128(3):756--769, 2020.
+
+\bibitem{zhou2017unsupervised}
+Tinghui Zhou, Matthew Brown, Noah Snavely, and David~G Lowe.
+\newblock Unsupervised learning of depth and ego-motion from video.
+\newblock In {\em Proceedings of the IEEE conference on computer vision and
+  pattern recognition}, pages 1851--1858, 2017.
+
+\bibitem{realestate10K}
+Tinghui Zhou, Richard Tucker, John Flynn, Graham Fyffe, and Noah Snavely.
+\newblock Stereo magnification: Learning view synthesis using multiplane
+  images.
+\newblock {\em ACM Trans. Graph. (Proc. SIGGRAPH)}, 37, 2018.
+
+\bibitem{photoba}
+Rui Zhu, Chaoyang Wang, Chen{-}Hsuan Lin, Ziyan Wang, and Simon Lucey.
+\newblock Semantic photometric bundle adjustment on natural sequences.
+\newblock {\em CoRR}, 2017.
+
+\bibitem{zhu2023nicer}
+Zihan Zhu, Songyou Peng, Viktor Larsson, Zhaopeng Cui, Martin~R Oswald, Andreas
+  Geiger, and Marc Pollefeys.
+\newblock Nicer-slam: Neural implicit scene encoding for rgb slam.
+\newblock {\em arXiv preprint arXiv:2302.03594}, 2023.
+
+\bibitem{zhu2022nice}
+Zihan Zhu, Songyou Peng, Viktor Larsson, Weiwei Xu, Hujun Bao, Zhaopeng Cui,
+  Martin~R Oswald, and Marc Pollefeys.
+\newblock Nice-slam: Neural implicit scalable encoding for slam.
+\newblock In {\em Proceedings of the IEEE/CVF Conference on Computer Vision and
+  Pattern Recognition}, pages 12786--12796, 2022.
+
+\end{thebibliography}

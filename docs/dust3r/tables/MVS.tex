@@ -1,0 +1,35 @@
+\begin{table} 
+\begin{center}
+
+\renewcommand\arraystretch{1.2}
+\setlength{\tabcolsep}{3pt}
+\resizebox{\linewidth}{!}{
+\begin{tabular}{llcccc}
+\specialrule{1.5pt}{0.5pt}{0.5pt}
+& Methods & GT cams & Acc.$\downarrow$ & Comp.$\downarrow$ & Overall$\downarrow$       \\
+\hline
+\multirow{4}{*}{(a)} & Camp~\cite{camp} & $\checkmark$ & 0.835 & 0.554 & 0.695 \\
+&Furu~\cite{furu} & $\checkmark$ & 0.613 & 0.941 & 0.777 \\
+&Tola~\cite{tola} & $\checkmark$ & 0.342 & 1.190 & 0.766 \\
+&Gipuma~\cite{gipuma} & $\checkmark$ &\textbf{ 0.283} & 0.873 & 0.578\\
+\specialrule{1.5pt}{0.5pt}{0.5pt}
+\multirow{4}{*}{(b)} &MVSNet~\cite{mvsnet} & $\checkmark$ &0.396 & 0.527 & 0.462 \\
+&CVP-MVSNet~\cite{cvp-mvsnet} & $\checkmark$ & 0.296 & 0.406 & 0.351 \\
+&UCS-Net~\cite{ucs-net} & $\checkmark$ & 0.338 & 0.349 & 0.344 \\
+& CER-MVS~\cite{cermvs} & $\checkmark$ & 0.359 & 0.305 & 0.332 \\
+& CIDER~\cite{cider} & $\checkmark$ & 0.417 & 0.437 & 0.427 \\
+& CasMVSNet~\cite{casmvsnet} & $\checkmark$ & 0.325 & 0.385 & 0.355 \\
+& PatchmatchNet~\cite{pathcmatchnet} & $\checkmark$ & 0.427 & 0.277 & 0.352 \\
+& GeoMVSNet~\cite{geomvsnet} & $\checkmark$ & 0.331 & \textbf{0.259} & \textbf{0.295} \\
+\specialrule{1.5pt}{0.5pt}{0.5pt}
+&{\bf \duster \ 512} & $\times$ &   2.677  &  0.805  & 1.741  \\ %
+\specialrule{1.5pt}{0.5pt}{0.5pt}
+\end{tabular}
+}
+\normalsize
+\caption{
+\textbf{MVS results} on the DTU dataset, in \emph{mm}. Traditional handcrafted methods (a) have been overcome by learning-based approaches (b) that train on this specific domain. 
+\label{tab:mvs_dtu}
+}
+\end{center}
+\end{table}

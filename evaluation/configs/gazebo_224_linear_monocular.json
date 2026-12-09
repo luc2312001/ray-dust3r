@@ -1,0 +1,35 @@
+{
+  "output_dir": "../runs/gazebo_224_linear_monocular",
+  "device": "cuda",
+  "tasks": [
+    "monocular_depth",
+    "runtime"
+  ],
+  "model": {
+    "type": "dust3r",
+    "checkpoint": "../../checkpoints/DUSt3R_ViTLarge_BaseDecoder_224_linear.pth"
+  },
+  "dataset": {
+    "type": "processed_co3d",
+    "root": "D:/Gazebo Dataset/gazebo_worlds",
+    "split": "test",
+    "one-sequence-each": true,
+    "workers": 2,
+    "exclude_scenes": ["building_component/office__service_floor_0001_seq012"],
+    "seed": 0,
+    "views": 3,
+    "resolution": [
+      224,
+      224
+    ]
+  },
+  "inference": {
+    "batch_size": 1
+  },
+  "metrics": {
+    "monocular_alignment": "median"
+  },
+  "exports": {
+    "geometry": false
+  }
+}

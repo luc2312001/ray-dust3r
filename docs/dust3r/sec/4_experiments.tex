@@ -1,0 +1,164 @@
+\section{Experiments with \duster}
+\label{sec:dustereval}
+
+\myParagraph{Training data}.
+We train our network with a mixture of eight datasets:
+Habitat~\cite{Savva_2019_ICCV}, MegaDepth~\cite{megadepth}, ARKitScenes~\cite{arkitscenes}, MegaDepth~\cite{megadepth}, Static Scenes 3D~\cite{robust_mvd}, Blended MVS~\cite{blendedMVS}, ScanNet++~\cite{scannet++}, CO3D-v2~\cite{co3d} and Waymo~\cite{Sun_2020_CVPR}. 
+These datasets feature diverse scenes types: indoor, outdoor, synthetic, real-world, object-centric, etc. 
+When image pairs are not directly provided with the dataset, we extract them based on the method described in~\cite{croco_v2}. Specifically, we utilize off-the-shelf image retrieval and point matching algorithms to match and verify image pairs. 
+All in all, we extract 8.5M pairs in total.
+
+
+
+\myParagraph{Training details}.
+During each epoch, we randomly sample an equal number of pairs from each dataset to equalize disparities in dataset sizes. 
+We wish to feed relatively high-resolution images to our network, say 512 pixels in the largest dimension. 
+To mitigate the high cost associated with such input, we train our network sequentially, first on 224$\times$224 images and then 
+on larger 512-pixel images.
+We randomly select the image aspect ratios for each batch (\eg 16/9, 4/3, etc), so that at test time our network is familiar with different image shapes.
+We simply crop images to the desired aspect-ratio, and resize so that the largest dimension is 512 pixels. 
+
+We use standard data augmentation techniques and training set-up overall.
+Our network architecture comprises a Vit-Large for the encoder~\cite{vit}, a ViT-Base for the decoder and a DPT head~\cite{dpt}.
+We refer to the \supplementary{} in \cref{sec:training_details} for more details on the training and architecture.
+Before training, we initialize our network with the weights of an off-the-shelf CroCo pretrained model~\cite{croco_v2}.
+Cross-View completion (CroCo) is a recently proposed pretraining paradigm inspired by MAE~\cite{mae} that has been shown to excel on various downstream 3D vision tasks, and is thus particularly suited to our framework.
+We ablate in \cref{ssec:ablations} the impact of CroCo pretraining and increase in image resolution.
+
+
+
+    
+
+\myParagraph{Evaluation}.
+In the remainder of this section, we benchmark \duster{} on a representative set of classical 3D vision tasks, each time specifying datasets, metrics and comparing performance with existing state-of-the-art approaches.
+We emphasize that all results are obtained with the \emph{same} \duster{} model (our default model is denoted as `\duster{} 512', other \duster{} models serves for the ablations in Section~\cref{ssec:ablations}), \ie we never finetune our model on a particular downstream task.
+During test, all test images are rescaled to 512px while preserving their aspect ratio.
+Since there may exist different `routes' to extract task-specific outputs from \duster{}, as described in \cref{ssec:postproc} and \cref{ssec:mvoptim}, we precise each time the employed method.
+
+\myParagraph{Qualitative results}.
+\duster{} yields high-quality dense 3D reconstructions even in challenging situations.
+We refer the reader to the \supplementary{} in \cref{sec:quali} for non-cherrypicked visualizations of pairwise and multi-view reconstructions.
+
+\vspace{-2mm}
+\subsection{Visual Localization}
+\input{tables/sota/7scenes}
+\label{ssec:duster_vl}
+
+\myParagraph{Datasets and metrics.}
+We first evaluate \duster{} for the task of absolute pose estimation on the 7Scenes~\cite{7scenes} and Cambridge Landmarks datasets~\cite{cambridge}.
+7Scenes contains 7 indoor scenes with RGB-D images from videos and their 6-DOF camera poses.
+Cambridge-Landmarks contains 6 outdoor scenes with RGB images and their associated camera poses, which are obtained via SfM.
+We report the median translation and rotation errors in (cm/$^{\circ}$), respectively.
+
+\myParagraph{Protocol and results.}
+To compute camera poses in world coordinates, we use \duster{} as a 2D-2D pixel matcher (see Section~\ref{ssec:postproc}) between a query and the most relevant database images obtained using off-the-shelf image retrieval AP-GeM~\cite{apgem}. 
+In other words, we simply use the raw pointmaps output from $\F(I^Q,I^B)$ without any refinement, where $I^Q$ is the query image and $I^B$ is a database image.
+We use the top 20 retrieved images for Cambridge-Landmarks and top 1 for 7Scenes and leverage the known query intrinsics. 
+For results obtained without using ground-truth intrinsics parameters, refer to the \supplementary{} in \cref{sec:visloc}.
+
+We compare our results against the state of the art in Table~\ref{tab:cambridge} for each scene of the two datasets. 
+Our method obtains comparable accuracy compared to existing approaches, being feature-matching ones~\cite{SattlerPriorityLoc2017,hfnet} or end-to-end learning-based methods~\cite{dsac*,li2020hscnet,sarlin21pixloc,sc_wls_eccv2022,neumap}, even managing to outperform strong baselines like HLoc~\cite{hfnet} in some cases.
+We believe this to be significant for two reasons.
+First, \duster{} was never trained for visual localisation in any way.
+Second, neither query image nor database images were seen during \duster{}'s training.
+
+\vspace{-1mm}
+\subsection{Multi-view Pose Estimation }
+\label{ssec:pose_estimation}
+We now evaluate \duster{} on multi-view relative pose estimation after the global alignment from \cref{ssec:mvoptim}.
+
+\myParagraph{Datasets.}
+Following ~\cite{posediffusion}, we use two multi-view datasets, CO3Dv2~\cite{co3d} and RealEstate10k~\cite{realestate10K} for the evaluation. CO3Dv2 contains 6 million frames extracted from approximately 37k videos, covering 51 MS-COCO categories. The ground-truth camera poses are annotated using COLMAP from 200 frames in each video. RealEstate10k is an indoor/outdoor dataset with 10 million frames from about 80K video clips on YouTube, the camera poses being obtained by SLAM with bundle adjustment. We follow the protocol introduced in~\cite{posediffusion} to evaluate \duster \ on 41 categories from CO3Dv2 and 1.8K video clips from the test set of RealEstate10k. For each sequence, we random select 10 frames and feed all possible 45 pairs to \duster{}. 
+
+\myParagraph{Baselines and metrics.} We compare \duster{} pose estimation results, obtained either from PnP-RANSAC or global alignment, against the learning-based RelPose~\cite{relpose}, PoseReg~\cite{posediffusion} and PoseDiffusion~\cite{posediffusion}, and structure-based PixSFM~\cite{pixsfm}, COLMAP+SPSG (COLMAP~\cite{colmapmvs} extended with SuperPoint~\cite{superpoint} and SuperGlue~\cite{superglue}). 
+Similar to~\cite{posediffusion}, we report the Relative Rotation Accuracy (RRA) and Relative Translation Accuracy (RTA) for each image pair to evaluate the relative pose error and select a threshold $\tau=15$ to report RTA@$15$ and RRA$@15$. Additionally, we calculate the mean Average Accuracy (mAA)$@30$, defined as the area under the curve  accuracy of the angular differences at $min({\rm RRA}@30, {\rm RTA}@30)$.
+
+\myParagraph{Results.} 
+As shown in Table~\ref{tab:co3d}, \duster{} with global alignment achieves the best overall performance on the two datasets and significantly surpasses the state-of-the-art PoseDiffusion~\cite{posediffusion}. 
+Moreover, \duster{} with PnP also demonstrates superior performance over both learning and structure-based existing methods. 
+It is worth noting that RealEstate10K results reported for PoseDiffusion are from the model trained on CO3Dv2. 
+Nevertheless, we assert that our comparison is justified considering that RealEstate10K is not used either during \duster{}'s training.
+We also report performance with less input views (between 3 and 10) in the \supplementary{} (\cref{sec:mvpose}), in which case \duster{} also yields excellent performance on both benchmarks.
+
+
+\input{tables/mde}
+
+\input{tables/mvd}
+
+\vspace{-2mm}
+\subsection{Monocular Depth}
+For this monocular task, we simply feed the same input image $I$ to the network as $\F(I,I)$. 
+By design, depth prediction is simply the $z$ coordinate in the predicted 3D pointmap.
+
+\label{ssec:duster_mde}
+\myParagraph{Datasets and metrics.}
+We benchmark \duster{} on two outdoor (DDAD~\cite{guizilini203d}, KITTI~\cite{geiger13kitti}) and three indoor (NYUv2~\cite{silberman12nyu}, BONN~\cite{palazzo19refusion}, TUM~\cite{sturm12benchmark}) datasets. 
+We compare \duster{ }'s performance to state-in-the-art methods categorized in supervised, self-supervised and zero-shot settings, this last category corresponding to \duster{}.  
+We use two metrics commonly used in the monocular depth evaluations~\cite{bian22csdepthv2,spencer2023kick}: the absolute relative error $AbsRel$ between target $y$ and prediction $\hat y$, $AbsRel = |y - \hat{y}|/y$, and the prediction threshold accuracy, $\delta_{1.25} = \max ({\hat y}/y, y/ {\hat y}) < 1.25$.
+
+\myParagraph{Results.}
+In zero-shot setting, the state of the art is represented by the recent SlowTv~\cite{spencer2023kick}.
+This approach collected a large mixture of curated datasets with urban, natural, synthetic and indoor scenes, and trained one common model. 
+For every dataset in the mixture, camera parameters are known or estimated with COLMAP. 
+As Table~\ref{tab:duster-mde} shows, {\duster } adapts well to outdoor and indoor environments. It outperforms the self-supervised baselines~\cite{godard19digging,sun2022scdepthv3,bian22csdepthv2} and performs on-par with state-of-the-art supervised baselines~\cite{newcrf22,dpt}.
+
+
+
+
+\subsection{Multi-view Depth} 
+\label{ssec:duster_mvd}
+
+We evaluate \duster{} for the task of multi-view stereo depth estimation. 
+Likewise, we extract depthmaps as the $z$-coordinate of predicted pointmaps. 
+In the case where multiple depthmaps are available for the same image, we rescale all predictions to align them together and aggregate all predictions via a simple averaging weighted by the confidence.
+
+\myParagraph{Datasets and metrics.}
+Following~\cite{robust_mvd}, we evaluate it on the DTU~\cite{dtu}, ETH3D~\cite{eth3d}, Tanks and Temples~\cite{tandt}, and ScanNet~\cite{scannet} datasets. 
+We report the Absolute Relative Error (rel) and Inlier Ratio $(\tau)$ with a threshold of 1.03 on each test set and the averages across all test sets. Note that we do not leverage the \emph{ground-truth} camera parameters and poses nor the \emph{ground-truth} depth ranges, so our predictions are only valid up to a scale factor. 
+In order to perform quantitative measurements, we thus normalize  predictions using the medians of the predicted depths and the ground-truth ones, as advocated in~\cite{robust_mvd}. 
+
+\myParagraph{Results.}
+We observe in Table~\ref{tab:mvd} that \duster{} achieves state-of-the-art accuracy on ETH-3D and outperforms most recent state-of-the-art methods overall, even those using ground-truth camera poses.
+Timewise, our approach is also much faster than the traditional COLMAP pipeline~\cite{colmapsfm,colmapmvs}.
+This showcases the applicability of our method on a large variety of domains, either indoors, outdoors, small scale or large scale scenes, while not having been trained on the test domains, except for the ScanNet test set, since the train split is part of the Habitat dataset. 
+
+
+\subsection{3D Reconstruction}
+\label{ssec:duster_mvs}
+
+Finally, we measure the quality of our full reconstructions obtained after the global alignment procedure described in~\cref{ssec:mvoptim}. 
+We again emphasize that our method is the first one to enable global unconstrained MVS, %
+in the sense that we have no prior knowledge regarding the camera intrinsic and extrinsic parameters. In order to quantify the quality of our reconstructions, we simply align the predictions to the ground-truth coordinate system. This is done by fixing the parameters as constants in~\cref{eq:pose_optim}. This leads to consistent 3D reconstructions expressed in the coordinate system of the ground-truth. 
+
+\myParagraph{Datasets and metrics.}
+We evaluate our predictions on the DTU~\cite{dtu} dataset. 
+We apply our network in a zero-shot setting, \ie we do not finetune on the DTU train set and apply our model as is.
+In \cref{tab:mvs_dtu} we report the averaged accuracy, averaged completeness and overall averaged error metrics as provided by the authors of the benchmarks. 
+The accuracy for a point of the reconstructed shape is defined as the smallest Euclidean distance to the ground-truth, and
+the completeness of a point of the ground-truth as the
+smallest Euclidean distance to the reconstructed shape. 
+The overall is simply the mean of both previous metrics. 
+
+\myParagraph{Results.}
+Our method does not reach the accuracy levels of the best methods.
+In our defense, these methods all leverage GT poses and train specifically on the DTU train set whenever applicable. 
+Furthermore, best results on this task are usually obtained via sub-pixel accurate triangulation, requiring the use of explicit camera parameters, whereas our approach relies on regression, which is known to be less accurate. 
+Yet, without prior knowledge about the cameras, we reach an average accuracy of $2.7mm$, with a completeness of $0.8mm$, for an overall average distance of $1.7mm$. 
+We believe this level of accuracy to be of great use in practice, considering the \emph{plug-and-play} nature of our approach.  
+
+
+
+
+
+
+
+\subsection{Ablations}
+\label{ssec:ablations}
+
+We ablate the impact of the CroCo pretraining and image resolution on \duster{}'s performance.
+We report results in tables \cref{tab:cambridge}, \cref{tab:co3d}, \cref{tab:mvd} for the tasks mentioned above.
+Overall, the observed consistent improvements suggest the crucial role of pretraining and high resolution in modern data-driven approaches, as also noted by~\cite{croco_v2, dino_v2}.
+
+
+\input{tables/MVS}
+

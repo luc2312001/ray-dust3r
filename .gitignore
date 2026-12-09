@@ -1,6 +1,9 @@
 data/
 checkpoints/
 
+# PDF documents
+*.pdf
+
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[cod]
@@ -130,3 +133,7 @@ dmypy.json
 
 # Pyre type checker
 .pyre/
+
+# metrics result
+
+evaluation/runs/

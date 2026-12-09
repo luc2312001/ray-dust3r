@@ -1,0 +1,21 @@
+{
+  "output_dir": "../runs/monocular",
+  "device": "cuda",
+  "tasks": [
+    "monocular_depth",
+    "runtime"
+  ],
+  "model": {
+    "type": "dust3r",
+    "hub_id": "naver/DUSt3R_ViTLarge_BaseDecoder_224_linear"
+  },
+  "dataset": {
+    "type": "npz",
+    "files": [
+      "../inputs/monocular.npz"
+    ]
+  },
+  "metrics": {
+    "monocular_alignment": "median"
+  }
+}

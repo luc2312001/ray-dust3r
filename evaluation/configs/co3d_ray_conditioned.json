@@ -1,0 +1,28 @@
+{
+  "output_dir": "../runs/co3d-ray",
+  "device": "cuda",
+  "tasks": [
+    "multiview_depth",
+    "reconstruction",
+    "runtime"
+  ],
+  "model": {
+    "type": "ray",
+    "checkpoint": "../../checkpoints/ray.pth",
+    "allow_gt_pose": true
+  },
+  "dataset": {
+    "type": "processed_co3d",
+    "root": "../../data/co3d_subset_processed",
+    "split": "test",
+    "views": 3,
+    "resolution": [
+      224,
+      224
+    ],
+    "limit": 1
+  },
+  "metrics": {
+    "cloud_alignment": "cameras"
+  }
+}

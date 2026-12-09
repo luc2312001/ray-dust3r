@@ -40,6 +40,8 @@ Official implementation of `DUSt3R: Geometric 3D Vision Made Easy`
   - [Interactive demo](#interactive-demo)
   - [Interactive demo with docker](#interactive-demo-with-docker)
 - [Usage](#usage)
+  - [Integrated G-Ray / RayRoPE model](#integrated-g-ray--rayrope-model)
+  - [Post-alignment point refinement](#post-alignment-point-refinement)
 - [Training](#training)
   - [Datasets](#datasets)
   - [Demo](#demo)
@@ -254,6 +256,54 @@ if __name__ == '__main__':
 
 ```
 ![matching example on croco pair](assets/matching.jpg)
+
+### Integrated G-Ray / RayRoPE model
+
+Use `AsymmetricCroCo3DStereo` with `pos_embed='RoPE100'` for the original
+DUSt3R model. For ray encoding **inside** the encoder and decoder attention
+layers, use `AsymmetricCroCo3DRayStereo` from `dust3r.ray_model`. In the
+[training commands below](#training), use the new class name and select
+`pos_embed='G-Ray'`, `'RayRoPE'`, or `'G-Ray+RayRoPE'` (the ray model's default).
+
+Each input view needs `camera_intrinsics` of shape `(B, 3, 3)`, calibrated for
+the resized and cropped input. RayRoPE and the combined mode also require
+finite, invertible camera-to-world transforms in `camera_pose` of shape
+`(B, 4, 4)`. The model does not estimate this calibration from RGB alone.
+The combined mode applies G-Ray followed by RayRoPE, then inverts the output
+transforms in reverse order.
+
+`AsymmetricCroCo3DRayStereo.from_pretrained()` loads local integrated ray
+checkpoints even if their training configuration used the original class name.
+Loading a stock checkpoint does not turn it into a trained ray model.
+
+### Post-alignment point refinement
+
+G-Ray and RayRoPE can also be used in a separate residual pointmap refiner
+that runs **after scene optimization**. It does not require the integrated
+ray model:
+
+```python
+from dust3r.refinement import MultiViewPointRefinement, refine_scene
+
+refiner = MultiViewPointRefinement(
+    positional_encoding="G-Ray",  # or "RayRoPE"
+).to(device).eval()
+refined_pointmaps = refine_scene(scene, refiner)
+```
+
+The scene must provide aligned RGB images, pointmaps, confidence maps,
+intrinsics, and camera-to-world poses (as produced by the global optimizer).
+The refiner returns one refined `(H, W, 3)` pointmap per view. G-Ray requires
+intrinsics; RayRoPE additionally uses the optimized camera poses. This does not
+change the encoding used inside DUSt3R, so existing DUSt3R checkpoints remain
+usable for scene optimization. A newly initialized refiner has a zero residual
+head and therefore preserves the input pointmaps until trained.
+
+For supervision, align ground-truth pointmaps to the optimized scene frame
+with `align_ground_truth_pointmaps`, then compute
+`supervised_pointmap_loss`. Training and inference examples, including tensor
+shapes and checkpoint loading, are in
+[docs/POST_ALIGNMENT_REFINEMENT.md](docs/POST_ALIGNMENT_REFINEMENT.md).
 
 ## Training
 

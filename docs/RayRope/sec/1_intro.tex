@@ -1,0 +1,61 @@
+
+\section{Introduction}
+\label{sec:intro}
+
+\begin{figure*}[t]
+  \centering
+  % \fbox{\rule{0pt}{10cm} \rule{0.95\linewidth}{0pt}}
+  \includegraphics[width=1.0\textwidth]{figs/intro_new.png}
+  \caption{\textbf{Desiderata for a Multi-View Positional Encoding.} We seek the following properties for positional encoding in multi-view attention: \textbf{(a)} The attention output should be invariant to the choice of global coordinate system (i.e., $SE(3)$ invariance). \textbf{(b)} The positional encoding of tokens that correspond to the same patch observed across different images should be the same. \textbf{(c)} The positional encoding can vary with the underlying scene geometry (\eg yielding higher similarity when patches observe a common 3D point than when they do not). \textbf{(d)} Analogous to common 1D and 2D encodings, aspects of the positional encoding should vary at different frequencies, enabling multi-frequency similarity. \ours satisfies (a--d) by encoding ray segments projected into each query camera frame.}
+  \label{fig:teasor}
+\end{figure*}
+% oh I see. thanks!
+
+% Para 1 (framing the question we focus on): Transformers provide a general mechanism for `tokens' to attend to one another, with applications in language, image processing etc. In this work we focus on settings where the tokens correspond to patches from multi-view images \eg novel view synthesis, stereo synthesis, or camera controlled generation. The specific question we consider is how we should represent the positions of these tokens?
+Vision transformers have become ubiquitous~\cite{vit,clip,dino,dinov3} in image processing applications. At their core is a simple but general computation mechanism where image patches are encoded as `tokens' and update their representations by `attending' to one another~\cite{transformer}. This attention operation does not natively account for the position of the input tokens (\eg whether a patch lies in the top left or the bottom right), so it is typical to additionally use a positional encoding to impart this information. When the tokens correspond to patches from a single image, pixel space serves as a natural coordinate system, and we can define positional encodings as a function of the 2D patch position. However, such an encoding is not always applicable: for tasks such as novel-view synthesis or multi-view stereo, tokens can originate from \emph{different} images and cannot be associated with a single 2D coordinate system. In this work, we consider \emph{multi-view} vision transformers and ask: \emph{how should we define positional encodings for tokens corresponding to patches from a set of posed images?}
+
+% Para 2 (on position embeddings and the typical approach for MV settings is just analogous to APE): A transformer layer in position equivariant, and thus position encodings are critical to inform about the structure of inputs. The classical approach is to use APEs, but recently, the community has switched to relative ones \eg RoPE. For multi-view settings however, the popular choice is to just encode plucker rays in some but this is analogous to APEs. In this work, we investiagte whether we can design RoPE analogue.
+
+We seek to formulate a mechanism with the following properties:
+%In particular, we seek to formulate a position encoding mechanism for multi-view transformers that exhibits the following properties --
+% However, we argue that a position encoding mechanism for multi-view vision transformers should exhibit the following --
+\textbf{\emph{(a) $SE(3)$ invariance}}: the attention operation should only depend on \emph{relative} cameras and not a global coordinate system, \textbf{\emph{(b) uniqueness}}: if the same patch is viewed across different images (\eg overlapping crops of a panorama), the position of the corresponding tokens should be the same, \textbf{\emph{(c) geometry-adaptiveness}}: position encodings can vary with underlying scene geometry \eg if different patches `see' the same corresponding 3D point, their positions should be more similar than if the same patches see different 3D points, and \textbf{\emph{(d) multi-frequency similarity}}: as typical for 1D and 2D position encodings~\cite{fourier}, a multi-view position encoding should also compute similarity in attention at various `frequencies'. While we are certainly not the first to consider the question of designing position encodings for multi-view transformers~\cite{cat3d,zero123,ac3d}, current formulations~\cite{cape,gta,prope} do not meet the above desiderata. In particular, these methods define position encodings via image coordinates and camera matrices, and while they ensure $SE(3)$ invariance, they do not represent patches uniquely, encode positions independently of (known or estimated) scene geometry, and do not leverage the camera information in a `multi-frequency' manner.
+
+We present a formulation, \ours, that leverages the ray(s) corresponding to each patch to define positional embeddings for multi-view transformers. While this directly yields unique, multi-frequency encodings, these are not $SE(3)$ invariant and make attention depend on an arbitrary global coordinate system. \ours~overcomes this by instead using \emph{relative} ray positions for attention, transforming them into the (projective) coordinates of the query token's camera. Additionally, instead of parameterizing rays with their origin and direction (equivalently, a point at infinity), \ours~replaces the latter by letting each token \emph{predict} (without direct supervision) a point along the ray to encode its position, allowing the embedding to vary with the underlying geometry. We also formulate a mechanism to efficiently incorporate uncertainty in predicted depths along a ray, yielding an analytical solution to compute the expected positional encoding across frequencies. Our formulation can be implemented efficiently, with runtime comparable to existing positional encoding methods.
+
+We validate \ours~on a variety of 3D vision tasks, including novel-view synthesis~\cite{lvsm,cape}, stereo depth estimation~\cite{unimatch}, and feed-forward 3D Gaussian Splatting\cite{3dgs} reconstruction~\cite{tokengs}. We integrate our positional encoding scheme into prior methods that leverage multi-view transformers for various tasks, and show that \ours~outperforms all prior (relative and absolute) positional encodings.
+%-- implementing a simple multi-view transformer that takes as input some `tokens' from posed reference images and (unobserved) target images, and updates these via multi-view attention to predict target views, and b) stereo depth estimation -- integrating our position encoding in a multi.
+We then perform extensive ablations and analysis on \ours, verifying the importance of the above desiderata in our method and showing strong generalization beyond training views and datasets. We also show that \ours's `depth prediction' in the attention mechanism allows geometry to emerge without direct supervision.
+% and also show that \ours~can effectively integrate known geometry at inference (\eg RGB-D reference views in novel view synthesis).
+
+Our core contributions can be summarized as follows:
+\begin{itemize}
+    \item We propose \ours \, a first multi-view positional encoding satisfying the desiderata above: uniqueness, invariance, geometric adaptiveness, and multi-frequency encodings.
+    \item Our formulation enables tokens to determine their own positions via (emergent) depth and extends RoPE to model uncertainty in these positions.
+    \item We provide an efficient and general implementation of \ours{} which can be easily integrated into generic multi-view models, improving performance over prior positional encoding schemes.
+\end{itemize}
+
+%In summary, our contributions are:
+%\begin{itemize}
+%    \item We develop \ours, a ray-based position encoding framework with unique and multi-frequency position encodings encoding. By leveraging query-frame projection of these positions \ours~ensures $S33$ invariance.
+%    \item \ours~allows each token to predict a position along the ray, and can also be readily applied to RGB-D input. It also allows predicting position uncertainty and can analytically compute the expected position encodings.
+%\end{itemize}
+
+
+% On the other hand, simply defining positions via the ray(s) corresponding to each patch does lead to unique and multi-frequency encodings but is not $SE(3)$ equivariant, making the attention depend on a (arbitrary) global coordinate system. Our formulation \ours~adopts a ray-based position encoding but  
+
+% Inspired by the rotary position encodings (RoPE) commonly adopted for 1D and 2D position encodings, we present a novel formulation \ours~, 
+
+%Para 3 (prior approaches and issues with them)
+
+% Transformers have been prevalent in various multi-view computer vision tasks, such as novel-view synthesis\cite{lvsm}, stereo depth estimation\cite{unimatch}, and multi-view 3D perception. In these domains, it is crucial for the model to understand and reason about the spatial and geometric information across different views. Positional encoding plays a critical role in enabling transformers to process multi-view image data. In contrast to sequence data, visual tokens from different cameras are not naturally ordered, and their spatial relationships must be inferred from camera geometry. Effective positional encoding thus serves as the geometric bridge that allows transformers to reason about 3D structure from multi-view 2D inputs.
+
+% Prior approaches\cite{cat3d,lvsm,camera_as_rays} often rely on absolute camera positional encodings, such as Plücker ray maps , which embed each pixel or patch based on its position and direction in a global coordinate frame. However, these encodings require assuming an arbitrary world coordinate, introducing biases that hinder generalization across scenes. More recently, PRoPE\cite{prope} proposed a relative camera encoding that represents the relationship between cameras directly, enabling invariance to global transformations. However, PRoPE's encoding is not entirely geometry-grounded, resulting in suboptimal relative encoding for image tokens from different views. Moreover, it lacks a mechanism to encode high-frequency positional variation, limiting its sensitivity to fine-grained geometric cues.
+
+% In this work, we propose a relative positional encoding based on the geometry of 3D rays. Our method represents image patches as frustums of rays in the local camera coordinate frame, and computes rotary positional encodings (RoPE) from the relative ray differences between tokens. This formulation preserves the geometric meaning of relative camera relations while enabling frequency-based encoding as in standard RoPE. We expect such philosophical advantages allows improvemenet on the transformers' ability to understand complicated 3D geometric relationships across tokens and reason on high-frequency geometric information.
+
+% Para 4: Outlining our approach. Key insight 1: encode patch positions via rays associated with them. But a ray only has a `point at infinity', but we can instead `predict' the point by predicting d. But this is still in global coordinate. Key insight 2: use projection onto query token's frame and use projective coordinates (pixel, disparity). Key insight 3: uncertainty.
+
+% Empirically, our method improves novel-view synthesis quality under both uniform-perspective and mixed-camera settings, and further enhances stereo depth estimation performance. These results demonstrate that our generalized relative encoding effectively unifies positional representations across heterogeneous camera systems.
+
+% Empirically, we expect our method to improve the performance of multi-view transformers on general 3D vision tasks. We plan to focus on novel-view synthesis and stereo depth estimation.

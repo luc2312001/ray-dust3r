@@ -1,0 +1,607 @@
+\section{Method Details}
+\label{app:method_details}
+
+\subsection{Image-to-Ray Maps}
+\label{app:image_to_ray_maps}
+
+A pinhole camera with zero skew instantiates $\mathcal{U}_c$ through the intrinsic matrix
+\begin{equation}
+\mathbf{K}_c =
+\begin{bmatrix}
+f_{x,c} & 0 & c_{x,c} \\
+0 & f_{y,c} & c_{y,c} \\
+0 & 0 & 1
+\end{bmatrix},
+\label{eq:intrinsics}
+\end{equation}
+with $\mathcal{U}_c(\mathbf{p})=\mathbf{K}_c^{-1}\mathbf{p}$.
+For the four-coefficient fisheye projection in \eqref{eq:fisheye}, we first normalize the image-plane sample using the intrinsics.
+We then numerically invert $\rho(\psi)$ to recover the polar angle $\psi$ from the normalized radius.
+Together with the azimuth $\phi$ of the normalized sample, this gives the unit ray $\mathcal{U}_c(\mathbf{p})=(\sin\psi\cos\phi,\,\sin\psi\sin\phi,\,\cos\psi)^{\top}$.
+The camera model may also provide a forward projection $\Pi_c$, but \method{} requires only the image-to-ray map.
+
+\subsection{Content-Free Attention Score under Rotary Encoding}
+\label{app:pe_only_score}
+
+This subsection derives the content-free (position-only) attention score used in Fig.~\ref{fig:attention} and Sec.~\ref{subsec:attn_diag}.
+We first consider a rotary encoding parameterized by coordinates $\boldsymbol{\xi}$, then specialize the result to grid-index RoPE and \method{}.
+
+\subsubsection{Relative Phase of Planar Rotations}
+Let $\mathbf{E}(\boldsymbol{\xi})$ denote a block-diagonal bank of planar rotations applied to a feature vector, as in standard RoPE and \eqref{eq:rotation}.
+For any query and key features $\mathbf{q},\mathbf{k}\in\mathbb{R}^{d_h}$,
+\begin{equation}
+\big(\mathbf{E}(\boldsymbol{\xi}_{i})\mathbf{q}\big)^{\!\top}
+\big(\mathbf{E}(\boldsymbol{\xi}_{j})\mathbf{k}\big)
+=
+\mathbf{q}^{\top}
+\mathbf{E}(\boldsymbol{\xi}_{i})^{\top}
+\mathbf{E}(\boldsymbol{\xi}_{j})
+\mathbf{k}.
+\label{eq:app_qk}
+\end{equation}
+Because planar rotations compose by angle addition,
+\begin{equation}
+\mathbf{E}(\boldsymbol{\xi}_{i})^{\top}
+\mathbf{E}(\boldsymbol{\xi}_{j})
+=
+\mathbf{E}(\boldsymbol{\xi}_{j}-\boldsymbol{\xi}_{i}).
+\label{eq:app_compose}
+\end{equation}
+The positional contribution therefore depends on the relative displacement $\Delta\boldsymbol{\xi}=\boldsymbol{\xi}_{j}-\boldsymbol{\xi}_{i}$ rather than on absolute coordinates.
+
+\subsubsection{Content-Free Probe}
+The position-only diagnostic removes image content by setting $\mathbf{q}=\mathbf{k}=\mathbf{1}$ (a constant vector) before applying $\mathbf{E}(\cdot)$.
+Consider a two-channel rotation block at frequency $\omega$ with scalar positional coordinate $\xi\in\{\xi^{(1)},\xi^{(2)}\}$.
+The two components of $\boldsymbol{\xi}$ are grid-index coordinates for RoPE and $(\theta_x,\theta_y)$ for \method{}.
+The corresponding planar rotation acts on a two-dimensional feature pair $(x_1,x_2)$ as
+\begin{equation}
+R_{\omega\xi}
+\begin{bmatrix}x_1\\x_2\end{bmatrix}
+=
+\begin{bmatrix}
+\cos(\omega\xi)\,x_1-\sin(\omega\xi)\,x_2\\
+\sin(\omega\xi)\,x_1+\cos(\omega\xi)\,x_2
+\end{bmatrix}.
+\label{eq:app_planarro}
+\end{equation}
+Substituting the constant pair $(1,1)$ at positions $i$ and $j$ and taking the inner product yields
+\begin{align}
+&\left(
+R_{\omega\xi_i}
+\begin{bmatrix}1\\1\end{bmatrix}
+\right)^{\!\top}
+\left(
+R_{\omega\xi_j}
+\begin{bmatrix}1\\1\end{bmatrix}
+\right)
+\nonumber\\
+&\qquad=
+\big(\cos\omega\xi_i-\sin\omega\xi_i\big)
+\big(\cos\omega\xi_j-\sin\omega\xi_j\big)
+\nonumber\\
+&\qquad\quad+
+\big(\sin\omega\xi_i+\cos\omega\xi_i\big)
+\big(\sin\omega\xi_j+\cos\omega\xi_j\big)
+\nonumber\\
+&\qquad=
+2\cos\!\big(\omega(\xi_i-\xi_j)\big).
+\label{eq:app_cos}
+\end{align}
+Summing over frequency channels and over the two axes of $\boldsymbol{\xi}$ therefore gives the content-free score
+\begin{equation}
+s(i,j)
+=
+\sum_{a\in\{1,2\}}
+\sum_{k}
+2\cos\!\big(
+\omega_k\,
+\big(\xi^{(a)}_{i}-\xi^{(a)}_{j}\big)
+\big),
+\label{eq:app_score}
+\end{equation}
+where $\omega_k$ follows the frequency schedule of the evaluated encoding.
+Equation~\eqref{eq:app_score} is the raw content-free dot product underlying the PE-only column of Fig.~\ref{fig:attention}.
+Attention scaling and normalization are applied afterward, so this expression describes the positional score rather than the final attention weights.
+
+\subsubsection{Specialization to Grid-Index RoPE and \method{}}
+Grid-index RoPE uses the token-lattice coordinate pair $\boldsymbol{\xi}=(m,n)$.
+When two views share a patch grid, the same lattice offsets produce the same positional scores regardless of focal length or principal point.
+The grid-based score therefore does not distinguish their FoVs, even when their visible angular regions differ.
+\method{} instead sets $\boldsymbol{\xi}=(\theta_x,\theta_y)$ via Eqs.~\eqref{eq:thetax} and~\eqref{eq:thetay}.
+Relative phase then depends on camera-local ray-angle differences.
+Identical ray-angle coordinates maximize this position-only score, but its multi-frequency cosine form does not generally decrease monotonically with angular separation.
+In the wide/zoom examples of Fig.~\ref{fig:attention}, the resulting prior emphasizes the shared angular region.
+The two encodings thus share the cosine mechanism in \eqref{eq:app_score} but differ in the geometric meaning of their positional coordinates.
+
+\subsection{Consistency under Image Resampling}
+\label{app:resampling_consistency}
+
+Let $\mathbf{A}$ denote the coordinate transformation that a resize or crop induces on the retained image domain, so that $\mathbf{p}'=\mathbf{A}\mathbf{p}$.
+Suppose the updated image-to-ray map satisfies
+\begin{equation}
+\mathcal{U}'_c(\mathbf{A}\mathbf{p})\propto\mathcal{U}_c(\mathbf{p}),
+\label{eq:ray_resampling}
+\end{equation}
+with a positive proportionality factor.
+Then $\mathbf{p}'$ and $\mathbf{p}$ represent the same camera-local ray and receive the same ray angles under \eqref{eq:thetax} and \eqref{eq:thetay}.
+For a pinhole camera the same operation updates the intrinsics as $\mathbf{K}'_c=\mathbf{A}\mathbf{K}_c$, so that
+\begin{equation}
+{\mathbf{K}'_c}^{-1}\mathbf{p}'
+=
+(\mathbf{A}\mathbf{K}_c)^{-1}\mathbf{A}\mathbf{p}
+=
+\mathbf{K}_c^{-1}\mathbf{p},
+\label{eq:pinhole_resampling}
+\end{equation}
+which verifies \eqref{eq:ray_resampling} for that case.
+This equality concerns exactly corresponding continuous image locations.
+Patch centers resampled onto a different discrete grid need not coincide with those locations and generally represent nearby, rather than identical, viewing rays.
+
+\subsection{Positional Encoding Frequency Parameters}
+\label{app:freq_params}
+
+\method{} retains each host encoding's allocation of channels to geometric components and uses host-specific frequency settings.
+An angular subspace with $n_{\Omega}$ frequency components applies independent two-channel rotations,
+\begin{equation}
+\mathbf{R}_{\boldsymbol{\Omega}}(\theta)
+=
+\bigoplus_{k=0}^{n_{\Omega}-1}
+\begin{bmatrix}
+\cos(\omega_k\theta) & -\sin(\omega_k\theta) \\
+\sin(\omega_k\theta) & \cos(\omega_k\theta)
+\end{bmatrix}.
+\label{eq:rotation_bank}
+\end{equation}
+For 3D reconstruction and GTA, the frequencies follow \eqref{eq:frequency}, with the number of components determined by the angular subspace.
+The frequency scale $\alpha$ and base $\beta$ correspond to \texttt{freq\_scale} and \texttt{freq\_base} in these implementations.
+All ray-angle coordinates are expressed in radians.
+
+\paragraph{3D Reconstruction}
+The aggregator uses $\alpha{=}1$ and $\beta{=}100$.
+Its head channels are divided equally between $\theta_x$ and $\theta_y$, giving $n_{\Omega}{=}d_h/4$ frequencies per angle.
+The value and inverse-output transformations in \eqref{eq:output} are enabled.
+
+\paragraph{GTA + \method{}}
+The angular subspace uses $\alpha{=}10$ and $\beta{=}100$, while the remaining geometric components retain the host's formulation.
+The frequency-scale ablation in Sec.~\ref{subsec:ablation_nvs} varies $\alpha$ with $\beta$ fixed.
+
+\paragraph{RayRoPE + \method{}}
+RayRoPE uses a period-based parameterization rather than the scale/base convention above.
+For its ray-angle coordinates, the maximum period is $P_{\max}{=}8(\pi/2){=}4\pi$ and the ratio between consecutive frequencies is $b_{\mathrm{R}}{=}3$,
+\begin{equation}
+\omega^{\mathrm{R}}_k=\frac{2\pi}{P_{\max}}\,b_{\mathrm{R}}^k,
+\qquad k=0,\ldots,n_{\Omega}-1.
+\label{eq:rayrope_frequency}
+\end{equation}
+In the implementation, this period is specified by \texttt{max\_period} $=$ \texttt{MAX\_FOV} $\times 8$, with \texttt{MAX\_FOV} $=\pi/2$.
+RayRoPE's \texttt{freq\_base} denotes $b_{\mathrm{R}}$, not the decay base $\beta$ in \eqref{eq:frequency}.
+The frequency settings for its other geometric components are unchanged.
+
+\subsection{Multiple Positional Samples per Token}
+\label{app:multiple_samples}
+
+A host encoding may assign one or more two-dimensional positional samples to each token, denoted by $\boldsymbol{\xi}_{c,i,\ell}$ for sample $\ell$.
+Standard 2D RoPE uses a single token-lattice index, whereas a projection-based encoding can provide several pixel locations obtained in a query camera.
+\method{} maps each sample independently through \eqref{eq:camera_ray} to \eqref{eq:thetay}, while the host encoding retains its aggregation over $\ell$.
+The main text omits the sample index for clarity.
+
+\section{Evaluation Protocols and Metrics}
+\label{app:eval_protocols}
+
+\subsection{Objaverse Target-View Definitions}
+\label{app:objaverse_protocols}
+
+All six Objaverse protocols evaluate the same 8\,000 test objects under heterogeneous-FoV inputs.
+Each object is rendered from eight viewing directions, with an independently sampled FoV and a corresponding camera distance for each native view.
+Two native views from different directions are held fixed as context across the six protocols.
+For each native view, a focal variant changes its FoV at the same pose, while a dolly variant changes only the camera distance and retains the native FoV.
+Here, native FoV denotes the per-view sampled FoV, not a common FoV shared by all views.
+
+The three main regimes in Table~\ref{tab:nvs_splits} differ in the target camera pose and FoV.
+\emph{FoV change} uses the two focal variants at the context poses.
+\emph{Novel viewpoint} uses the six native views at unseen poses, without further modifying their independently sampled FoVs.
+\emph{Novel viewpoint + FoV change} uses the six focal variants at those unseen poses.
+
+The additional protocols include targets with radial camera motion.
+\emph{FoV / dolly change} combines two focal and two dolly variants at the context viewing directions, for four targets per object.
+\emph{Novel viewpoint + FoV / dolly change} combines six focal and six dolly variants at unseen viewing directions, for twelve targets.
+\emph{Original mixed protocol} combines the four FoV/dolly targets with the six native novel-viewpoint targets, for ten targets.
+It excludes the focal and dolly variants at unseen viewing directions and is not an average over all six protocols.
+The FoV/dolly protocols mix changes in FoV and camera distance, rather than isolating either factor.
+
+\subsection{Inlier and Pose Metric Definitions}
+\label{app:metric_definitions}
+
+For a ground-truth point $\mathbf q$ and prediction $\widehat{\mathbf q}$, the point-inlier test is
+\begin{equation}
+\max\!\left(\frac{\|\widehat{\mathbf q}\|_2}{\|\mathbf q\|_2},
+             \frac{\|\mathbf q\|_2}{\|\widehat{\mathbf q}\|_2}\right)<1.03.
+\label{eq:inlier_ratio}
+\end{equation}
+The evaluator first expresses points in the first-view camera frame and independently normalizes prediction and ground truth by their mean valid point distance over each input set.
+Depth inliers apply the same ratio test to scalar depths, using $z$-depth for PandaSet and ETH3D and ray depth for mixed-projection ScanNet++.
+Both rates are averaged over valid pixels, then views and evaluation sets, and reported in percent.
+Thus, $1.03$ is a dimensionless threshold; the point test compares point norms rather than Euclidean point error.
+The main reconstruction pose ATE is the mean Euclidean translation error after rigid trajectory alignment in these normalized coordinates.
+
+\subsection{NVS Metric Aggregation}
+\label{app:nvs_aggregation}
+
+All NVS metrics use RGB intensities in $[0,1]$ without foreground masking.
+For scene or object $s$ with $T_s$ target images, let $e_{s,t}$ be the MSE over the pixels and color channels of target $t$.
+The reported PSNR is
+\begin{equation}
+\operatorname{PSNR}=\frac{1}{S}\sum_{s=1}^{S}
+\left[-10\log_{10}\left(\frac{1}{T_s}\sum_{t=1}^{T_s}e_{s,t}\right)\right].
+\label{eq:nvs_psnr_aggregation}
+\end{equation}
+SSIM and AlexNet LPIPS are averaged over target images within each scene or object, followed by an equal-weight scene/object average.
+Evaluation uses three targets for each of the 6,202 RE10K scenes and protocol-specific target sets for the 8,000 Objaverse objects.
+The original mixed Objaverse protocol pools four FoV/dolly and six native novel-viewpoint targets per object, so its PSNR is computed from their pooled MSE before the logarithm.
+Consequently, the mixed PSNR is not a weighted mean of the component PSNR columns.
+
+\section{Training Details}
+\label{app:training_details}
+
+\subsection{3D Reconstruction}
+\label{app:training_reconstruction}
+
+The 3D reconstruction model uses a VGGT-based architecture~\cite{wang2025vggt} with a DINOv2 ViT-L/14 backbone (embedding dimension 1024, 24 layers, 16 heads, and patch size 14) and 24 pairs of alternating frame and global attention blocks.
+A DPT head predicts camera-space pointmaps, and a linear patch head predicts world-space pointmaps.
+A separate pose-regression head processes the final patch features with residual convolutions and global average pooling, followed by an MLP with translation and quaternion output branches.
+
+The training mixture comprises ARKitScenes~\cite{baruch2021arkitscenes}, BlendedMVS~\cite{yao2020blendedmvs}, Habitat-Matterport 3D (HM3D)~\cite{ramakrishnan2021hm3d}, Hypersim~\cite{roberts2021hypersim}, MatrixCity~\cite{li2023matrixcity}, MegaDepth~\cite{li2018megadepth}, Mid-Air~\cite{fonder2019midair}, Matterport3D~\cite{chang2017matterport3d}, OmniObject3D~\cite{wu2023omniobject3d}, OmniWorld-Game~\cite{zhou2025omniworld}, Aria Synthetic Environments (ASE)~\cite{avetisyan2024scenescript}, ScanNet++~\cite{yeshwanth2023scannetpp}, Taskonomy~\cite{zamir2018taskonomy}, UnrealStereo4K~\cite{tosi2021smdnets}, WildRGB-D~\cite{xia2024wildrgbd}, Dynamic Replica~\cite{karaev2023dynamicstereo}, MVS-Synth~\cite{huang2018deepmvs}, TartanAir~\cite{wang2020tartanair}, Virtual KITTI 2~\cite{cabon2020virtualkitti2}, and the Waymo Open Dataset~\cite{sun2020waymo}.
+
+We initialize the image encoder with pretrained DINOv2 weights and train the 3D reconstruction model in two stages.
+Both stages use 8 NVIDIA A100 GPUs with distributed data parallelism.
+\textbf{Stage~1} trains for 120 epochs at a 224-pixel long side using AdamW with a peak learning rate of $5{\times}10^{-5}$ and weight decay of 0.05.
+The schedule uses 5\% linear warmup from $10^{-8}$ followed by cosine decay to $10^{-8}$.
+Stage~1 uses BF16 mixed precision, gradient clipping at max-norm 1.0, and up to 240 images per GPU.
+Each batch samples 2 to 24 views per sequence and a shared aspect ratio between 0.33 and 1.0, with the short side aligned to the 14-pixel patch size.
+
+ScanNet++ also appears in the training corpora reported for $\pi^3$ and MapAnything~\cite{wang2025pi3,keetha2025mapanything}.
+Here, pinhole-to-non-pinhole transfer refers to the change in imaging model within the evaluation protocol, rather than an unseen dataset domain.
+The 50 ScanNet++ evaluation scenes follow its validation split, which is disjoint from the official training scene list.
+
+\textbf{Stage~2} fine-tunes the Stage-1 checkpoint for 60 epochs at a 518-pixel long side.
+It uses an initial learning rate of $10^{-7}$, cosine decay to $10^{-10}$ without warmup, and up to 48 images per GPU.
+Both stages are configured for 800 gradient-update steps per epoch without gradient accumulation, corresponding to approximately 96\,k and 48\,k updates, respectively.
+
+The training objective is a weighted sum of
+(i)~a camera loss ($\lambda{=}5.0$) computing L1 error on the final predicted absolute translation and quaternion rotation,
+(ii)~a camera-space point loss ($\lambda{=}1.0$) with confidence-weighted L2 regression and a normal-based gradient loss after outlier filtering at the 98th percentile, and
+(iii)~a world-space point loss ($\lambda{=}1.0$) using the same formulation.
+Ground truth is scale-normalized by the mean world-point distance.
+
+\subsection{Novel View Synthesis}
+\label{app:training_nvs}
+
+All NVS variants share the LVSM decoder-only backbone~\cite{jin2024lvsm}, with 6 transformer layers, model dimension 1152, 8 heads, feed-forward dimension 1024, and patch size 8.
+Training uses 2 context views and 1 target view at $256{\times}256$ resolution.
+Models are trained separately on RE10K and Objaverse.
+The Objaverse training set contains approximately 72\,k objects, each rendered from 8 viewing directions with additional FoV and camera-distance variants.
+
+Each positional encoding variant is trained independently on a single NVIDIA RTX~4090 GPU with batch size 4 and FP16 mixed precision.
+We use AdamW with a learning rate of $4{\times}10^{-4}$, $\beta_1{=}0.9$, $\beta_2{=}0.95$, and weight decay 0.5.
+Training runs for 80\,k steps, with 2\,500 steps of linear warmup followed by cosine decay.
+
+The loss is $\mathcal{L}=\mathcal{L}_\text{MSE}+0.5\,\mathcal{L}_\text{LPIPS}$, where $\mathcal{L}_\text{MSE}$ is the pixel-wise mean squared error between the predicted and ground-truth target view, and $\mathcal{L}_\text{LPIPS}$ is the AlexNet-based perceptual loss~\cite{zhang2018lpips}.
+No explicit depth, pose, or adversarial losses are used.
+In RayRoPE, per-layer depth and uncertainty predictions are used within the positional encoding and receive no separate supervision.
+
+\section{Per-Dataset 3D Reconstruction Results}
+\label{app:recon_per_dataset}
+
+Table~\ref{tab:recon_per_dataset} reports the per-dataset 50-view results used to compute the three-dataset averages in Table~\ref{tab:recon_main}.
+Method publication details are given in Table~\ref{tab:recon_main}.
+
+\begin{table}[H]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{2.0pt}
+\caption{Per-dataset 3D reconstruction results at 50 input views. Mixed-projection ScanNet++ combines non-pinhole DSLR and pinhole iPhone views and uses ray-depth metrics. The w/C group receives external calibration through each model's supported interface; WorldMirror uses pinhole intrinsics, while the other three methods receive calibrated ray maps. The w/o C group receives no external calibration and includes image-only methods and \method{} with AnyCalib-estimated ray maps. Bold and underlined values indicate the best and second-best results for each metric within each dataset.}
+\label{tab:recon_per_dataset}
+\begin{tabular}{lll cccccc}
+\toprule
+Dataset & Setting & Method & Points rel $\downarrow$ & Rays err$^\circ$ $\downarrow$ & Depth rel $\downarrow$ & Pts Inl.\ $\uparrow$ & Pose ATE $\downarrow$ & Dp.\ Inl.\ $\uparrow$ \\
+\midrule
+\multirow{13}{*}{\shortstack[l]{ScanNet++\\{\scriptsize (dist. fish.+pin.)}}}
+& \multirow{4}{*}{w/C} & \method{} & \textbf{0.0583} & \textbf{0.72} & \textbf{0.0449} & \textbf{75.1} & \textbf{0.0246} & \textbf{66.0} \\
+& & $\pi^3$-X & 0.2080 & 4.29 & 0.1052 & 25.8 & 0.1005 & 21.8 \\
+& & WorldMirror & 0.2347 & 4.16 & 0.1010 & 27.4 & 0.0969 & 22.9 \\
+& & MapAnything & 0.2246 & 3.39 & 0.1729 & 26.2 & 0.1312 & 9.6 \\
+\cmidrule(l){2-9}
+& \multirow{9}{*}{w/o C} & \method{} + AnyCalib & \underline{0.0872} & \underline{2.18} & \underline{0.0707} & \underline{61.4} & \underline{0.0518} & \underline{36.7} \\
+& & DA3 & 0.4646 & 9.94 & 0.2501 & 14.2 & 0.2152 & 5.1 \\
+& & DA3-Nested & 0.4549 & 9.58 & 0.2367 & 15.5 & 0.2012 & 5.9 \\
+& & MapAnything & 0.2806 & 5.28 & 0.1906 & 24.1 & 0.1536 & 7.8 \\
+& & $\pi^3$ & 0.2846 & 6.95 & 0.1724 & 22.4 & 0.1457 & 7.0 \\
+& & VGGT & 0.4260 & 7.96 & 0.1942 & 14.2 & 0.2068 & 9.6 \\
+& & VGGT-$\Omega$ & 0.4133 & 7.83 & 0.1736 & 16.3 & 0.1556 & 9.9 \\
+& & OmniVGGT & 0.2035 & 3.98 & 0.1225 & 34.1 & 0.1130 & 12.5 \\
+& & WorldMirror & 0.3306 & 5.78 & 0.1405 & 20.9 & 0.1349 & 16.5 \\
+\midrule
+\multirow{13}{*}{PandaSet}
+& \multirow{4}{*}{w/C} & \method{} & \underline{0.1099} & \textbf{0.27} & \underline{0.1378} & 34.7 & \underline{0.0117} & \underline{27.5} \\
+& & $\pi^3$-X & \textbf{0.0959} & \underline{2.33} & \textbf{0.1115} & \textbf{45.7} & \textbf{0.0106} & \textbf{28.1} \\
+& & WorldMirror & 0.1264 & 2.39 & 0.1508 & 21.7 & 0.0127 & 19.2 \\
+& & MapAnything & 0.1233 & 2.58 & 0.1406 & \underline{35.8} & 0.0171 & 26.5 \\
+\cmidrule(l){2-9}
+& \multirow{9}{*}{w/o C} & \method{} + AnyCalib & 0.2191 & 3.71 & 0.2607 & 22.0 & 0.0820 & 10.8 \\
+& & DA3 & 0.4725 & 8.47 & 0.5302 & 12.2 & 0.2980 & 7.3 \\
+& & DA3-Nested & 0.4172 & 6.45 & 0.4039 & 13.9 & 0.1591 & 5.0 \\
+& & MapAnything & 0.3245 & 4.86 & 0.3325 & 22.0 & 0.1349 & 8.4 \\
+& & $\pi^3$ & 0.5000 & 4.15 & 0.3355 & 18.9 & 0.2549 & 9.2 \\
+& & VGGT & 0.4241 & 4.07 & 0.3604 & 11.1 & 0.2161 & 9.1 \\
+& & VGGT-$\Omega$ & 0.1676 & 4.04 & 0.2098 & 30.6 & 0.0680 & 15.6 \\
+& & OmniVGGT & 0.4339 & 7.18 & 0.7329 & 6.3 & 0.2925 & 4.0 \\
+& & WorldMirror & 0.1854 & 3.42 & 0.2717 & 20.0 & 0.0767 & 13.1 \\
+\midrule
+\multirow{13}{*}{ETH3D}
+& \multirow{4}{*}{w/C} & \method{} & 0.0549 & \textbf{0.15} & 0.0405 & 64.6 & 0.0300 & 62.2 \\
+& & $\pi^3$-X & \underline{0.0352} & 0.33 & \underline{0.0228} & \underline{74.7} & \underline{0.0163} & \underline{76.9} \\
+& & WorldMirror & 0.0401 & \underline{0.24} & 0.0290 & 71.8 & 0.0227 & 72.5 \\
+& & MapAnything & 0.0636 & 0.35 & 0.0461 & 50.4 & 0.0365 & 49.7 \\
+\cmidrule(l){2-9}
+& \multirow{9}{*}{w/o C} & \method{} + AnyCalib & 0.0977 & 1.56 & 0.0908 & 46.8 & 0.0767 & 25.6 \\
+& & DA3 & 0.0952 & 1.82 & 0.0679 & 49.5 & 0.0524 & 38.4 \\
+& & DA3-Nested & 0.1113 & 2.11 & 0.0756 & 47.7 & 0.0730 & 36.4 \\
+& & MapAnything & 0.1162 & 1.57 & 0.0879 & 34.9 & 0.0738 & 25.8 \\
+& & $\pi^3$ & 0.0638 & 1.79 & 0.0738 & 63.0 & 0.0603 & 47.8 \\
+& & VGGT & 0.1575 & 0.90 & 0.0699 & 43.1 & 0.1155 & 39.6 \\
+& & VGGT-$\Omega$ & \textbf{0.0225} & 0.49 & \textbf{0.0152} & \textbf{91.6} & \textbf{0.0105} & \textbf{88.7} \\
+& & OmniVGGT & 0.1750 & 1.74 & 0.1038 & 36.9 & 0.1388 & 25.1 \\
+& & WorldMirror & 0.0672 & 0.82 & 0.0541 & 55.0 & 0.0400 & 45.7 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Three-Dataset Average}
+With supplied calibration, \method{} leads all six cross-dataset metrics at 50 views, including a pointmap relative error of 0.0744, a ray-direction error of $0.38^\circ$, and 58.1\% point inliers.
+$\pi^3$-X ranks second on five metrics, while MapAnything ranks second on ray-direction error.
+Without externally supplied calibration, \method{} + AnyCalib achieves the lowest average pointmap error (0.1347), ray-direction error ($2.49^\circ$), and pose ATE (0.0702).
+VGGT-$\Omega$ remains strongest in this group on depth error and point and depth inliers.
+The largest gains over image-only methods occur on mixed-projection ScanNet++, while the other datasets reveal complementary strengths of the baselines.
+
+\paragraph{ScanNet++ (Mixed Projections, Ray Depth)}
+This protocol tests generalization from pinhole training images to mixed pinhole and non-pinhole inputs through the calibrated ray-map interface.
+With ground-truth ray maps, \method{} achieves the best result on every reported metric, including 0.0583 pointmap relative error, 0.0449 ray-depth relative error, and 75.1\% point inliers.
+Among the other calibrated methods, $\pi^3$-X and WorldMirror improve over MapAnything on several depth and pose metrics but remain less accurate than \method{} on pointmaps and ray depth.
+Replacing ground-truth calibration with AnyCalib estimates yields 0.0872 pointmap error and 61.4\% point inliers.
+This estimated-calibration variant ranks second across all six ScanNet++ metrics, behind \method{} with ground-truth calibration and ahead of every image-only baseline.
+
+\paragraph{PandaSet (Rigid Multi-Camera Rig)}
+$\pi^3$-X leads most metrics on PandaSet, while \method{} achieves the lowest ray-direction error ($0.27^\circ$) and ranks second on pointmap error, depth error, pose ATE, and depth inliers.
+WorldMirror with supplied calibration improves over its image-only counterpart, but trails \method{} and $\pi^3$-X on the primary error measures.
+Unlike mixed-projection ScanNet++, PandaSet uses a rigid rig with a fixed imaging geometry for each camera.
+The results show that the advantage of \method{} depends on the evaluation setting and does not extend to every metric of every heterogeneous rig.
+
+\paragraph{ETH3D (Controlled FoV Variation)}
+VGGT-$\Omega$ leads most geometry metrics on ETH3D.
+\method{} achieves the lowest ray-direction error ($0.15^\circ$).
+Among methods with supplied calibration, $\pi^3$-X and WorldMirror are strong, with MapAnything trailing on all six ETH3D columns.
+Here, center cropping induces FoV differences within a shared pinhole projection model.
+The gains are concentrated in ray-direction accuracy, rather than a uniform improvement across all 3D reconstruction metrics.
+
+\section{Homogeneous Pinhole 3D Reconstruction Protocols}
+\label{app:pi3_protocol}
+
+This appendix reports complete relative-pose, video-depth, and multi-view 3D reconstruction results under the homogeneous pinhole 3D reconstruction protocols~\cite{wang2025pi3} summarized in Sec.~\ref{subsec:pi3_protocol}.
+The undistorted ETH3D split here differs from the ETH3D setting with controlled FoV variation in Table~\ref{tab:recon_main}.
+Accuracy and completeness are measured in millimetres on DTU and in metres on the other 3D reconstruction datasets.
+Normal consistency is dimensionless.
+KITTI video-depth evaluation uses 64-frame windows for MapAnything and complete sequences for the other methods.
+Method publication details are given in Table~\ref{tab:pi3_homogeneous}.
+
+\begin{table}[H]
+\centering
+\small
+\setlength{\tabcolsep}{4.0pt}
+\caption{Relative-pose accuracy on TUM and Sintel under homogeneous pinhole 3D reconstruction protocols. ATE and translational RPE use each dataset's distance units, while rotational RPE is in degrees. Lower is better for all metrics. Bold and underlined values indicate the best and second-best results in each column.}
+\label{tab:pi3_relpose}
+\begin{tabular}{l ccc ccc c}
+\toprule
+Method & \multicolumn{3}{c}{TUM} & \multicolumn{3}{c}{Sintel} & Avg ATE $\downarrow$ \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}
+ & ATE $\downarrow$ & RPE$_t$ $\downarrow$ & RPE$_r$ $\downarrow$ & ATE $\downarrow$ & RPE$_t$ $\downarrow$ & RPE$_r$ $\downarrow$ & \\
+\midrule
+\method{} & 0.0122 & 0.0113 & 0.364 & \underline{0.110} & 0.0598 & \underline{0.406} & \underline{0.061} \\
+MapAnything & 0.0179 & 0.0187 & 0.359 & 0.219 & 0.0747 & 0.656 & 0.119 \\
+VGGT & \underline{0.0090} & \underline{0.0095} & \underline{0.314} & 0.171 & \underline{0.0582} & 0.449 & 0.090 \\
+VGGT-$\Omega$ & \textbf{0.0044} & \textbf{0.0046} & \textbf{0.274} & \textbf{0.040} & \textbf{0.0255} & \textbf{0.232} & \textbf{0.022} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[H]
+\centering
+\small
+\setlength{\tabcolsep}{3.5pt}
+\caption{Video-depth accuracy on Sintel and KITTI under homogeneous pinhole 3D reconstruction protocols. Lower is better for AbsRel, SqRel, and RMSE, while higher is better for $\delta{<}1.25$. Bold and underlined values indicate the best and second-best results in each column.}
+\label{tab:pi3_videodepth}
+\begin{tabular}{l cccc cccc}
+\toprule
+Method & \multicolumn{4}{c}{Sintel} & \multicolumn{4}{c}{KITTI} \\
+\cmidrule(lr){2-5}\cmidrule(lr){6-9}
+ & AbsRel $\downarrow$ & SqRel $\downarrow$ & RMSE $\downarrow$ & $\delta{<}1.25$ $\uparrow$ & AbsRel $\downarrow$ & SqRel $\downarrow$ & RMSE $\downarrow$ & $\delta{<}1.25$ $\uparrow$ \\
+\midrule
+\method{} & 0.357 & \underline{3.74} & 6.20 & 0.560 & 0.092 & 1.66 & 5.52 & 0.943 \\
+MapAnything & 0.401 & 4.01 & \underline{5.55} & \underline{0.620} & 0.083 & 0.774 & \underline{3.97} & \underline{0.946} \\
+VGGT & \underline{0.324} & \textbf{3.02} & 6.20 & 0.612 & \underline{0.082} & \underline{0.710} & 4.46 & 0.933 \\
+VGGT-$\Omega$ & \textbf{0.251} & 4.59 & \textbf{4.90} & \textbf{0.834} & \textbf{0.072} & \textbf{0.638} & \textbf{3.88} & \textbf{0.952} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[H]
+\centering
+\small
+\setlength{\tabcolsep}{2.4pt}
+\caption{Indoor multi-view 3D reconstruction under homogeneous pinhole 3D reconstruction protocols. Accuracy (Acc) and completeness (Comp) are measured in metres, with lower values better. Higher normal consistency (NC) is better. Bold and underlined values indicate the best and second-best results for each metric and dataset.}
+\label{tab:pi3_mv_indoor}
+\begin{tabular}{l ccc ccc ccc ccc}
+\toprule
+Method & \multicolumn{3}{c}{NRGBD-sparse} & \multicolumn{3}{c}{NRGBD-dense} & \multicolumn{3}{c}{7-Scenes-sparse} & \multicolumn{3}{c}{7-Scenes-dense} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}\cmidrule(lr){8-10}\cmidrule(lr){11-13}
+ & Acc & Comp & NC & Acc & Comp & NC & Acc & Comp & NC & Acc & Comp & NC \\
+\midrule
+\method{} & \underline{0.037} & \underline{0.041} & \underline{0.899} & \underline{0.023} & 0.020 & \underline{0.870} & \underline{0.038} & \underline{0.037} & \textbf{0.772} & \underline{0.019} & 0.023 & \underline{0.685} \\
+MapAnything & 0.088 & 0.100 & 0.852 & 0.036 & 0.024 & 0.850 & 0.059 & 0.120 & 0.722 & 0.023 & \underline{0.022} & 0.672 \\
+VGGT & 0.058 & 0.073 & 0.871 & 0.029 & \underline{0.019} & 0.857 & 0.055 & 0.066 & 0.724 & 0.025 & 0.023 & 0.670 \\
+VGGT-$\Omega$ & \textbf{0.022} & \textbf{0.018} & \textbf{0.918} & \textbf{0.014} & \textbf{0.008} & \textbf{0.882} & \textbf{0.029} & \textbf{0.032} & \underline{0.766} & \textbf{0.018} & \textbf{0.018} & \textbf{0.688} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[H]
+\centering
+\small
+\setlength{\tabcolsep}{5.0pt}
+\caption{3D reconstruction on DTU and undistorted ETH3D under homogeneous pinhole 3D reconstruction protocols. Accuracy (Acc) and completeness (Comp) are measured in millimetres on DTU and metres on ETH3D, with lower values better. Higher normal consistency (NC) is better. Bold and underlined values indicate the best and second-best results in each column. This ETH3D split differs from the controlled FoV variation setting in Table~\ref{tab:recon_main}.}
+\label{tab:pi3_mv_dtu_eth3d}
+\begin{tabular}{l ccc ccc}
+\toprule
+Method & \multicolumn{3}{c}{DTU (mm)} & \multicolumn{3}{c}{ETH3D (m)} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}
+ & Acc $\downarrow$ & Comp $\downarrow$ & NC $\uparrow$ & Acc $\downarrow$ & Comp $\downarrow$ & NC $\uparrow$ \\
+\midrule
+\method{} & 3.16 & 2.12 & \textbf{0.708} & 0.303 & 0.329 & 0.831 \\
+MapAnything & \underline{2.22} & \underline{1.91} & \underline{0.687} & 0.490 & 0.578 & 0.804 \\
+VGGT & 2.61 & 2.14 & \underline{0.687} & \underline{0.277} & \underline{0.283} & \underline{0.849} \\
+VGGT-$\Omega$ & \textbf{1.22} & \textbf{1.89} & 0.680 & \textbf{0.074} & \textbf{0.062} & \textbf{0.923} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Additional NVS Evaluation}
+\label{app:additional_nvs}
+
+\subsection{Additional Objaverse Results}
+\label{app:objaverse_results}
+
+Baseline references are given in Tables~\ref{tab:nvs_re10k} and~\ref{tab:nvs_splits}.
+
+\begin{table}[H]
+\centering
+\caption{Additional Objaverse NVS protocols with the same objects, context views, and checkpoints as Table~\ref{tab:nvs_splits}. The mixed protocol contains four FoV/dolly and six native novel-viewpoint targets per object. PSNR pools target MSE within each object before the logarithm; it is not a weighted mean of the other PSNR columns. Bold indicates the best unrounded value.}
+\label{tab:nvs_objaverse_additional}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}l rrr rrr rrr @{}}
+\toprule
+Method & \multicolumn{3}{c}{FoV / dolly change} & \multicolumn{3}{c}{Novel viewpoint + FoV / dolly} & \multicolumn{3}{c}{Original mixed protocol} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}\cmidrule(lr){8-10}
+ & PSNR$\uparrow$ & SSIM$\uparrow$ & LPIPS$\downarrow$ & PSNR$\uparrow$ & SSIM$\uparrow$ & LPIPS$\downarrow$ & PSNR$\uparrow$ & SSIM$\uparrow$ & LPIPS$\downarrow$ \\
+\midrule
+Pl\"ucker & 26.43 & 0.915 & 0.098 & 13.14 & 0.796 & 0.310 & 20.52 & 0.884 & 0.157 \\
+PRoPE & 26.41 & 0.914 & 0.092 & 12.80 & 0.794 & 0.309 & 21.21 & 0.887 & 0.143 \\
+\midrule
+GTA & 26.11 & 0.911 & 0.097 & 12.97 & 0.796 & 0.308 & 20.68 & 0.883 & 0.154 \\
+GTA + \textbf{\method{}} & 26.62 & 0.917 & 0.083 & 13.72 & 0.803 & 0.288 & 21.13 & 0.887 & 0.142 \\
+\midrule
+RayRoPE & \textbf{28.19} & \textbf{0.935} & \textbf{0.057} & 12.85 & 0.796 & 0.309 & 21.32 & 0.895 & 0.131 \\
+RayRoPE + \textbf{\method{}} & 28.01 & 0.931 & 0.063 & \textbf{14.23} & \textbf{0.820} & \textbf{0.254} & \textbf{21.68} & \textbf{0.896} & \textbf{0.123} \\
+\bottomrule
+\end{tabular*}
+\end{table}
+
+Table~\ref{tab:nvs_objaverse_additional} reports results under these additional protocols.
+GTA + \method{} improves over GTA in all three protocols.
+RayRoPE + \method{} improves by 1.38~dB in Novel viewpoint + FoV / dolly change and by 0.36~dB in Original mixed protocol, but is 0.18~dB lower in FoV / dolly change.
+Together with the main results, these comparisons show that gains depend on the target-view setting.
+
+\clearpage
+\subsection{Additional NVS Visualizations}
+\label{app:nvs_visualizations}
+
+Figures~\ref{fig:supp_nvs_re10k} and~\ref{fig:supp_nvs_objaverse} provide additional NVS comparisons on RE10K~\cite{zhou2018realestate10k} and Objaverse~\cite{deitke2023objaverse}, respectively.
+Each row contains two context views, a ground-truth target, and predictions from the Pl\"ucker baseline~\cite{jin2024lvsm}, GTA~\cite{miyato2023gta}, GTA + \method{}, RayRoPE~\cite{wu2026rayrope}, and RayRoPE + \method{}.
+The paired columns show how ray-angle coordinates affect scene structure and texture in individual examples.
+The overlaid PSNR values measure individual target images and complement the aggregate results in Tables~\ref{tab:nvs_re10k} and~\ref{tab:nvs_splits}.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{assets/fig_supp_re10k_z20.pdf}
+  \caption{Additional RE10K NVS examples under controlled FoV variation with $z_{\max}{=}2.0$. Rows show different scenes. From left to right, columns contain two context views, the ground-truth target, and predictions from Pl\"ucker, GTA, GTA + \method{}, RayRoPE, and RayRoPE + \method{}. Numbers on predictions report target-image PSNR (dB $\uparrow$). The paired host-encoding columns allow comparison of structural alignment, blur, and ghosting.}
+  \label{fig:supp_nvs_re10k}
+\end{figure}
+
+\clearpage
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{assets/fig_supp_objaverse_zoomsph.pdf}
+  \caption{Additional Objaverse NVS examples under FoV heterogeneity. Rows show different objects. From left to right, columns contain two context views, the ground-truth target, and predictions from Pl\"ucker, GTA, GTA + \method{}, RayRoPE, and RayRoPE + \method{}. Numbers on predictions report target-image PSNR (dB $\uparrow$). These examples illustrate changes in object shape and appearance; the gains from ray-angle coordinates vary across targets.}
+  \label{fig:supp_nvs_objaverse}
+\end{figure}
+\clearpage
+
+\subsection{Complete NVS Frequency-Scale Results}
+\label{app:nvs_frequency}
+
+Table~\ref{tab:nvs_frequency_full} complements Table~\ref{tab:ablation_fs} with SSIM and LPIPS for the same frequency-scale sweep.
+The selected $\alpha{=}10$ gives the lowest LPIPS in all four protocols; PSNR and SSIM favor different scales in some settings.
+
+\begin{table}[H]
+\centering
+\caption{Complete frequency-scale sweep for GTA + \method{} on RE10K at $256{\times}144$, with $\beta{=}100$. Each setting uses 6,202 scenes and one trained seed. Bold marks the best unrounded value. All metrics use the evaluation protocols in Table~\ref{tab:nvs_re10k}.}
+\label{tab:nvs_frequency_full}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}r rrr rrr rrr rrr@{}}
+\toprule
+$\alpha$ & \multicolumn{3}{c}{$z{=}1$} & \multicolumn{3}{c}{$z_{\max}{=}1.5$} & \multicolumn{3}{c}{$z_{\max}{=}2.0$} & \multicolumn{3}{c}{$z_{\max}{=}2.5$} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}\cmidrule(lr){8-10}\cmidrule(lr){11-13}
+ & PSNR$\uparrow$ & SSIM$\uparrow$ & LPIPS$\downarrow$ & PSNR$\uparrow$ & SSIM$\uparrow$ & LPIPS$\downarrow$ & PSNR$\uparrow$ & SSIM$\uparrow$ & LPIPS$\downarrow$ & PSNR$\uparrow$ & SSIM$\uparrow$ & LPIPS$\downarrow$ \\
+\midrule
+1 & 20.66 & 0.642 & 0.201 & 20.40 & 0.607 & 0.213 & 19.98 & 0.581 & 0.240 & 19.65 & 0.564 & 0.266 \\
+2 & \textbf{20.97} & \textbf{0.656} & 0.191 & \textbf{20.74} & 0.625 & 0.199 & 20.33 & 0.599 & 0.223 & 20.01 & 0.583 & 0.248 \\
+4 & 20.77 & 0.647 & 0.200 & 20.63 & 0.618 & 0.211 & 20.26 & 0.594 & 0.236 & 19.98 & 0.579 & 0.262 \\
+6 & 20.76 & 0.646 & 0.204 & 20.53 & 0.615 & 0.218 & 20.08 & 0.589 & 0.246 & 19.72 & 0.572 & 0.274 \\
+8 & 20.54 & 0.643 & 0.194 & 20.58 & 0.620 & 0.196 & 20.30 & 0.598 & 0.218 & 20.04 & 0.581 & 0.244 \\
+10 & 20.62 & 0.651 & \textbf{0.178} & 20.72 & 0.632 & \textbf{0.181} & \textbf{20.41} & 0.608 & \textbf{0.204} & \textbf{20.12} & 0.588 & \textbf{0.230} \\
+15 & 20.31 & 0.635 & 0.193 & 20.50 & 0.621 & 0.194 & 20.23 & 0.599 & 0.216 & 19.96 & 0.582 & 0.241 \\
+20 & 20.39 & 0.641 & 0.187 & 20.51 & 0.622 & 0.195 & 20.19 & 0.598 & 0.220 & 19.90 & 0.581 & 0.245 \\
+40 & 20.25 & 0.641 & 0.205 & 20.60 & \textbf{0.633} & 0.204 & 20.31 & \textbf{0.610} & 0.224 & 20.01 & \textbf{0.592} & 0.248 \\
+\bottomrule
+\end{tabular*}
+\end{table}
+
+\section{Calibration and Evaluation Scope}
+\label{app:evaluation_scope}
+
+\subsection{Off-the-Shelf Intrinsic Estimates}
+\label{app:estimated_calibration}
+
+We separately evaluate AnyCalib, a single-image estimator that regresses per-pixel viewing rays and recovers model-specific calibration~\cite{tiradogarin2025anycalib}, on the three 3D reconstruction datasets.
+The ScanNet++ calibration-only subset uses the undistorted mixed-device protocol rather than the mixed-projection protocol.
+Table~\ref{tab:estimated_k}(a) measures the estimator's calibration accuracy independently of 3D reconstruction.
+Relative focal error averages the relative errors of $f_x$ and $f_y$, while principal-point error is measured in pixels.
+
+AnyCalib's average focal errors are 7.1\% on ETH3D and 8.6\% on ScanNet++, with larger focal and principal-point errors on PandaSet.
+Unlike the uniform focal perturbations in Sec.~\ref{subsec:calibration_sensitivity}, estimated calibration contains coupled, image-dependent errors, motivating an end-to-end 3D reconstruction evaluation.
+
+Table~\ref{tab:estimated_k}(b) reports 16-view \method{} 3D reconstruction when conditioning geometry is replaced by off-the-shelf estimates while ground-truth rays and depth remain the evaluation targets.
+On undistorted mixed-device ScanNet++, we compare ground-truth intrinsics with estimates from single-image AnyCalib~\cite{tiradogarin2025anycalib} and multi-view VGGT~\cite{wang2025vggt}.
+On the mixed-projection protocol, DSLR views retain their non-pinhole projection while iPhone views use undistorted pinhole images, and both the ground-truth and estimated conditioning geometry are represented as unit-ray maps.
+AnyCalib uses the four-coefficient Kannala--Brandt model for non-pinhole DSLR views and the pinhole model for iPhone views.
+Depth error uses $z$-depth for the undistorted protocol and ray depth for the mixed-projection protocol.
+
+On undistorted mixed-device ScanNet++, VGGT-estimated intrinsics outperform single-image AnyCalib, with point relative error of $0.066$ versus $0.116$ and point inliers of $71.0\%$ versus $50.3\%$.
+Both estimators remain less accurate than ground-truth calibration.
+On the mixed-projection protocol, AnyCalib-estimated unit-ray maps yield a pointmap relative error of $0.088$, a ray-direction error of $2.16^\circ$, and point inliers of $60.2\%$, compared with $0.059$, $0.71^\circ$, and $72.9\%$ under ground-truth ray maps.
+These results demonstrate the use of estimated image-to-ray geometry for non-pinhole 3D reconstruction while quantifying the remaining gap to ground-truth calibration.
+
+\subsection{Resolution and Projection-Model Scope}
+\label{app:resolution_scope}
+
+The resolution evaluation in Fig.~\ref{fig:res_extrap} covers four-view ETH3D inputs up to $2\times$ the 518-pixel training long side, using calibrated pinhole images and digital resampling.
+Mixed-projection ScanNet++ further evaluates non-pinhole DSLR and pinhole iPhone inputs with ray-depth metrics.
+These results establish evidence for the tested resolutions and calibrated projection models, rather than general support for arbitrary non-pinhole systems.
+Panoramic, catadioptric, and rolling-shutter imaging require appropriate image-to-ray geometry and separate end-to-end evaluation.
+
+\subsection{Controlled FoV Variation Scope}
+\label{app:fov_scope}
+
+Objaverse varies FoV during rendering, while the real-image evaluations synthesize controlled FoV variation through cropping and resizing.
+The aspect-preserving $256{\times}144$ RE10K evaluation avoids upsampling typical $640{\times}360$ source images within the tested zoom range.
+These protocols do not capture changes in point-spread function, distortion, or exposure that may accompany optical zoom, so robustness to those effects remains to be evaluated.
