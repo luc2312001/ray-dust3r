@@ -30,17 +30,18 @@ def get_parser():
     parser.add_argument('--blendedmvs_dir', required=True)
     parser.add_argument('--precomputed_pairs', required=True)
     parser.add_argument('--output_dir', default='data/blendedmvs_processed')
+    parser.add_argument('--workers', type=int, default=os.cpu_count() or 1, help='Frame workers (default: %(default)s; 1 = serial).')
     return parser
 
 
-def main(db_root, pairs_path, output_dir):
+def main(db_root, pairs_path, output_dir, workers=os.cpu_count() or 1):
     print('>> Listing all sequences')
     sequences = [f for f in os.listdir(db_root) if len(f) == 24]
     # should find 502 scenes
     assert sequences, f'did not found any sequences at {db_root}'
     print(f'   (found {len(sequences)} sequences)')
 
-    for i, seq in enumerate(tqdm(sequences)):
+    for seq in tqdm(sequences):
         out_dir = osp.join(output_dir, seq)
         os.makedirs(out_dir, exist_ok=True)
 
@@ -48,14 +49,14 @@ def main(db_root, pairs_path, output_dir):
         root = osp.join(db_root, seq)
         cam_dir = osp.join(root, 'cams')
         func_args = [(root, f[:-8], out_dir) for f in os.listdir(cam_dir) if not f.startswith('pair')]
-        parallel_threads(load_crop_and_save, func_args, star_args=True, leave=False)
+        parallel_threads(load_crop_and_save, func_args, workers=workers, star_args=True, front_num=0, leave=False)
 
     # verify that all pairs are there
     pairs = np.load(pairs_path)
-    for seqh, seql, img1, img2, score in tqdm(pairs):
-        for view_index in [img1, img2]:
-            impath = osp.join(output_dir, f"{seqh:08x}{seql:016x}", f"{view_index:08n}.jpg")
-            assert osp.isfile(impath), f'missing image at {impath=}'
+    views = {(seqh, seql, view) for seqh, seql, img1, img2, _ in pairs for view in (img1, img2)}
+    for seqh, seql, view in tqdm(views):
+        impath = osp.join(output_dir, f"{seqh:08x}{seql:016x}", f"{view:08n}.jpg")
+        assert osp.isfile(impath), f'missing image at {impath=}'
 
     print(f'>> Done, saved everything in {output_dir}/')
 
@@ -94,12 +95,11 @@ def _crop_image(intrinsics_in, color_image_in, depthmap_in, resolution_out=(800,
 
 
 def _load_pose(path, ret_44=False):
-    f = open(path)
-    RT = np.loadtxt(f, skiprows=1, max_rows=4, dtype=np.float32)
+    with open(path) as f:
+        RT = np.loadtxt(f, skiprows=1, max_rows=4, dtype=np.float32)
+        K = np.loadtxt(f, skiprows=2, max_rows=3, dtype=np.float32)
     assert RT.shape == (4, 4)
     RT = np.linalg.inv(RT)  # world2cam to cam2world
-
-    K = np.loadtxt(f, skiprows=2, max_rows=3, dtype=np.float32)
     assert K.shape == (3, 3)
 
     if ret_44:
@@ -146,4 +146,4 @@ def load_pfm_file(file_path):
 if __name__ == '__main__':
     parser = get_parser()
     args = parser.parse_args()
-    main(args.blendedmvs_dir, args.precomputed_pairs, args.output_dir)
+    main(args.blendedmvs_dir, args.precomputed_pairs, args.output_dir, workers=args.workers)

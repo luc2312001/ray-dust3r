@@ -19,11 +19,12 @@ import numpy as np
 import cv2
 
 from tqdm.auto import tqdm
-import matplotlib.pyplot as plt
+from matplotlib.image import imread
 
 import path_to_root  # noqa
 import dust3r.datasets.utils.cropping as cropping  # noqa
 from dust3r.utils.image import imread_cv2
+from dust3r.utils.parallel import parallel_threads
 
 
 def get_parser():
@@ -37,6 +38,7 @@ def get_parser():
 
     parser.add_argument("--img_size", type=int, default=512,
                         help=("lower dimension will be >= img_size * 3/4, and max dimension will be >= img_size"))
+    parser.add_argument('--workers', type=int, default=os.cpu_count() or 1, help='Frame workers (1 = serial).')
     return parser
 
 
@@ -57,26 +59,72 @@ def get_set_list(category_dir, split):
         return all_seqs.difference(train_intersection)
 
 
+def preprocess_frame(frame_id, scene_dir, scene_output_dir, camera_intrinsics, camera_pose, cx, cy, img_size):
+    depth_path = os.path.join(scene_dir, 'depth', f'{frame_id:0>5d}.png')
+    masks_path = os.path.join(scene_dir, 'masks', f'{frame_id:0>5d}.png')
+    rgb_path = os.path.join(scene_dir, 'rgb', f'{frame_id:0>5d}.png')
+
+    with PIL.Image.open(rgb_path) as source:
+        input_rgb_image = source.convert('RGB')
+    input_mask = imread(masks_path)
+    input_depthmap = imread_cv2(depth_path, cv2.IMREAD_UNCHANGED)
+    assert input_depthmap.shape == input_mask.shape
+    H, W = input_depthmap.shape
+
+    min_margin_x = min(cx, W - cx)
+    min_margin_y = min(cy, H - cy)
+
+    # the new window will be a rectangle of size (2*min_margin_x, 2*min_margin_y) centered on (cx,cy)
+    l, t = int(cx - min_margin_x), int(cy - min_margin_y)
+    r, b = int(cx + min_margin_x), int(cy + min_margin_y)
+    crop_bbox = (l, t, r, b)
+    input_rgb_image, input_depthmap, input_camera_intrinsics = cropping.crop_image_depthmap(
+        input_rgb_image, input_depthmap, camera_intrinsics, crop_bbox)
+
+    # try to set the lower dimension to img_size * 3/4 -> img_size=512 => 384
+    scale_final = ((img_size * 3 // 4) / min(H, W)) + 1e-8
+    output_resolution = np.floor(np.array([W, H]) * scale_final).astype(int)
+    if max(output_resolution) < img_size:
+        # let's put the max dimension to img_size
+        scale_final = (img_size / max(H, W)) + 1e-8
+        output_resolution = np.floor(np.array([W, H]) * scale_final).astype(int)
+
+    input_rgb_image, input_depthmap, input_camera_intrinsics = cropping.rescale_image_depthmap(
+        input_rgb_image, input_depthmap, input_camera_intrinsics, output_resolution)
+    input_mask = cv2.resize(input_mask[t:b, l:r], input_rgb_image.size, interpolation=cv2.INTER_NEAREST)
+
+    # save crop images and depth, metadata
+    save_img_path = os.path.join(scene_output_dir, 'rgb', f'{frame_id:0>5d}.jpg')
+    save_depth_path = os.path.join(scene_output_dir, 'depth', f'{frame_id:0>5d}.png')
+    save_mask_path = os.path.join(scene_output_dir, 'masks', f'{frame_id:0>5d}.png')
+
+    input_rgb_image.save(save_img_path)
+    if not cv2.imwrite(save_depth_path, input_depthmap.astype(np.uint16, copy=False)):
+        raise OSError(f"Could not write {save_depth_path}")
+    if not cv2.imwrite(save_mask_path, (input_mask * 255).astype(np.uint8)):
+        raise OSError(f"Could not write {save_mask_path}")
+
+    save_meta_path = os.path.join(scene_output_dir, 'metadata', f'{frame_id:0>5d}.npz')
+    np.savez(save_meta_path, camera_intrinsics=input_camera_intrinsics,
+             camera_pose=camera_pose)
+
+
 def prepare_sequences(category, wildrgbd_dir, output_dir, img_size, split, max_num_sequences_per_object,
-                      output_num_frames, seed):
-    random.seed(seed)
+                      output_num_frames, seed, workers=os.cpu_count() or 1):
+    rng = random.Random(seed)
     category_dir = osp.join(wildrgbd_dir, category)
     category_output_dir = osp.join(output_dir, category)
-    sequences_all = get_set_list(category_dir, split)
-    sequences_all = sorted(sequences_all)
-
-    sequences_all_tmp = []
-    for seq_name in sequences_all:
-        scene_dir = osp.join(wildrgbd_dir, category_dir, seq_name)
+    sequences_all = []
+    for seq_name in sorted(get_set_list(category_dir, split)):
+        scene_dir = osp.join(category_dir, seq_name)
         if not os.path.isdir(scene_dir):
             print(f'{scene_dir} does not exist, skipped')
             continue
-        sequences_all_tmp.append(seq_name)
-    sequences_all = sequences_all_tmp
+        sequences_all.append(seq_name)
     if len(sequences_all) <= max_num_sequences_per_object:
         selected_sequences = sequences_all
     else:
-        selected_sequences = random.sample(sequences_all, max_num_sequences_per_object)
+        selected_sequences = rng.sample(sequences_all, max_num_sequences_per_object)
 
     selected_sequences_numbers_dict = {}
     for seq_name in tqdm(selected_sequences, leave=False):
@@ -87,7 +135,6 @@ def prepare_sequences(category, wildrgbd_dir, output_dir, img_size, split, max_n
 
         K = np.array(metadata["K"]).reshape(3, 3).T
         fx, fy, cx, cy = K[0, 0], K[1, 1], K[0, 2], K[1, 2]
-        w, h = metadata["w"], metadata["h"]
 
         camera_intrinsics = np.array(
             [[fx, 0, cx],
@@ -103,63 +150,16 @@ def prepare_sequences(category, wildrgbd_dir, output_dir, img_size, split, max_n
         assert num_frames >= output_num_frames
         assert np.all(frame_idx == np.arange(num_frames))
 
-        # selected_sequences_numbers_dict[seq_name] = num_frames
-
         selected_frames = np.round(np.linspace(0, num_frames - 1, output_num_frames)).astype(int).tolist()
         selected_sequences_numbers_dict[seq_name] = selected_frames
 
-        for frame_id in tqdm(selected_frames):
-            depth_path = os.path.join(scene_dir, 'depth', f'{frame_id:0>5d}.png')
-            masks_path = os.path.join(scene_dir, 'masks', f'{frame_id:0>5d}.png')
-            rgb_path = os.path.join(scene_dir, 'rgb', f'{frame_id:0>5d}.png')
-
-            input_rgb_image = PIL.Image.open(rgb_path).convert('RGB')
-            input_mask = plt.imread(masks_path)
-            input_depthmap = imread_cv2(depth_path, cv2.IMREAD_UNCHANGED).astype(np.float64)
-            depth_mask = np.stack((input_depthmap, input_mask), axis=-1)
-            H, W = input_depthmap.shape
-
-            min_margin_x = min(cx, W - cx)
-            min_margin_y = min(cy, H - cy)
-
-            # the new window will be a rectangle of size (2*min_margin_x, 2*min_margin_y) centered on (cx,cy)
-            l, t = int(cx - min_margin_x), int(cy - min_margin_y)
-            r, b = int(cx + min_margin_x), int(cy + min_margin_y)
-            crop_bbox = (l, t, r, b)
-            input_rgb_image, depth_mask, input_camera_intrinsics = cropping.crop_image_depthmap(
-                input_rgb_image, depth_mask, camera_intrinsics, crop_bbox)
-
-            # try to set the lower dimension to img_size * 3/4 -> img_size=512 => 384
-            scale_final = ((img_size * 3 // 4) / min(H, W)) + 1e-8
-            output_resolution = np.floor(np.array([W, H]) * scale_final).astype(int)
-            if max(output_resolution) < img_size:
-                # let's put the max dimension to img_size
-                scale_final = (img_size / max(H, W)) + 1e-8
-                output_resolution = np.floor(np.array([W, H]) * scale_final).astype(int)
-
-            input_rgb_image, depth_mask, input_camera_intrinsics = cropping.rescale_image_depthmap(
-                input_rgb_image, depth_mask, input_camera_intrinsics, output_resolution)
-            input_depthmap = depth_mask[:, :, 0]
-            input_mask = depth_mask[:, :, 1]
-
-            camera_pose = camera_to_world[frame_id]
-
-            # save crop images and depth, metadata
-            save_img_path = os.path.join(scene_output_dir, 'rgb', f'{frame_id:0>5d}.jpg')
-            save_depth_path = os.path.join(scene_output_dir, 'depth', f'{frame_id:0>5d}.png')
-            save_mask_path = os.path.join(scene_output_dir, 'masks', f'{frame_id:0>5d}.png')
-            os.makedirs(os.path.split(save_img_path)[0], exist_ok=True)
-            os.makedirs(os.path.split(save_depth_path)[0], exist_ok=True)
-            os.makedirs(os.path.split(save_mask_path)[0], exist_ok=True)
-
-            input_rgb_image.save(save_img_path)
-            cv2.imwrite(save_depth_path, input_depthmap.astype(np.uint16))
-            cv2.imwrite(save_mask_path, (input_mask * 255).astype(np.uint8))
-
-            save_meta_path = os.path.join(scene_output_dir, 'metadata', f'{frame_id:0>5d}.npz')
-            os.makedirs(os.path.split(save_meta_path)[0], exist_ok=True)
-            np.savez(save_meta_path, camera_intrinsics=input_camera_intrinsics,
-                     camera_pose=camera_pose)
+        if not selected_frames:
+            continue
+        for folder in ('rgb', 'depth', 'masks', 'metadata'):
+            os.makedirs(osp.join(scene_output_dir, folder), exist_ok=True)
+        jobs = [(frame_id, scene_dir, scene_output_dir, camera_intrinsics, camera_to_world[frame_id],
+                 cx, cy, img_size) for frame_id in selected_frames]
+        parallel_threads(preprocess_frame, jobs, workers=workers, star_args=True, front_num=0, leave=False)
 
     return selected_sequences_numbers_dict
 
@@ -199,6 +199,7 @@ if __name__ == "__main__":
                     split=split,
                     max_num_sequences_per_object=num_sequences_per_object,
                     output_num_frames=args.num_frames,
+                    workers=args.workers,
                     seed=args.seed + int("category".encode('ascii').hex(), 16),
                 )
                 with open(category_selected_sequences_path, 'w') as file:

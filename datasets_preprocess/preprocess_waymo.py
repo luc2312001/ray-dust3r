@@ -23,15 +23,11 @@ import numpy as np
 os.environ["OPENCV_IO_ENABLE_OPENEXR"] = "1"
 import cv2
 
-import tensorflow.compat.v1 as tf
-tf.enable_eager_execution()
-
 import path_to_root  # noqa
 from dust3r.utils.geometry import geotrf, inv
 from dust3r.utils.image import imread_cv2
 from dust3r.utils.parallel import parallel_processes as parallel_map
 from dust3r.datasets.utils import cropping
-from dust3r.viz import show_raw_pointcloud
 
 
 def get_parser():
@@ -40,13 +36,13 @@ def get_parser():
     parser.add_argument('--waymo_dir', required=True)
     parser.add_argument('--precomputed_pairs', required=True)
     parser.add_argument('--output_dir', default='data/waymo_processed')
-    parser.add_argument('--workers', type=int, default=1)
+    parser.add_argument('--workers', type=int, default=os.cpu_count() or 1)
     return parser
 
 
-def main(waymo_root, pairs_path, output_dir, workers=1):
+def main(waymo_root, pairs_path, output_dir, workers=os.cpu_count() or 1):
     extract_frames(waymo_root, output_dir, workers=workers)
-    make_crops(output_dir, workers=args.workers)
+    make_crops(output_dir, workers=workers)
 
     # make sure all pairs are there
     with np.load(pairs_path) as data:
@@ -54,10 +50,10 @@ def main(waymo_root, pairs_path, output_dir, workers=1):
         frames = data['frames']
         pairs = data['pairs']  # (array of (scene_id, img1_id, img2_id)
 
-    for scene_id, im1_id, im2_id in pairs:
-        for im_id in (im1_id, im2_id):
-            path = osp.join(output_dir, scenes[scene_id], frames[im_id] + '.jpg')
-            assert osp.isfile(path), f'Missing a file at {path=}\nDid you download all .tfrecord files?'
+    views = {(scene, frame) for scene, im1, im2 in pairs for frame in (im1, im2)}
+    for scene, frame in views:
+        path = osp.join(output_dir, scenes[scene], frames[frame] + '.jpg')
+        assert osp.isfile(path), f'Missing a file at {path=}\nDid you download all .tfrecord files?'
 
     shutil.rmtree(osp.join(output_dir, 'tmp'))
     print('Done! all data generated at', output_dir)
@@ -70,12 +66,13 @@ def _list_sequences(db_root):
     return res
 
 
-def extract_frames(db_root, output_dir, workers=8):
+def extract_frames(db_root, output_dir, workers=os.cpu_count() or 1):
     sequences = _list_sequences(db_root)
     output_dir = osp.join(output_dir, 'tmp')
     print('>> outputing result to', output_dir)
     args = [(db_root, output_dir, seq) for seq in sequences]
-    parallel_map(process_one_seq, args, star_args=True, workers=workers)
+    if args:
+        parallel_map(process_one_seq, args, star_args=True, workers=min(workers, len(args)), front_num=0)
 
 
 def process_one_seq(db_root, output_dir, seq):
@@ -85,42 +82,44 @@ def process_one_seq(db_root, output_dir, seq):
     if osp.isfile(calib_path):
         return
 
+    calib = None
     try:
-        with tf.device('/CPU:0'):
-            calib, frames = extract_frames_one_seq(osp.join(db_root, seq))
+        for f, (calib, views) in enumerate(iter_frames_one_seq(osp.join(db_root, seq))):
+            for cam_idx, view in views.items():
+                img = PIL.Image.fromarray(view.pop('img'))
+                img.save(osp.join(out_dir, f'{f:05d}_{cam_idx}.jpg'))
+                np.savez(osp.join(out_dir, f'{f:05d}_{cam_idx}.npz'), **view)
     except RuntimeError:
         print(f'/!\\ Error with sequence {seq} /!\\', file=sys.stderr)
-        return  # nothing is saved
-
-    for f, (frame_name, views) in enumerate(tqdm(frames, leave=False)):
-        for cam_idx, view in views.items():
-            img = PIL.Image.fromarray(view.pop('img'))
-            img.save(osp.join(out_dir, f'{f:05d}_{cam_idx}.jpg'))
-            np.savez(osp.join(out_dir, f'{f:05d}_{cam_idx}.npz'), **view)
+        return  # Without calib.json this partial sequence is retried on the next run.
 
     with open(calib_path, 'w') as f:
         json.dump(calib, f)
 
 
-def extract_frames_one_seq(filename):
+def iter_frames_one_seq(filename):
+    import tensorflow as tf
     from waymo_open_dataset import dataset_pb2 as open_dataset
     from waymo_open_dataset.utils import frame_utils
 
     print('>> Opening', filename)
+    with tf.device('/CPU:0'):
+        yield from decode_frames(tf, filename, open_dataset, frame_utils)
+
+
+def decode_frames(tf, filename, open_dataset, frame_utils):
     dataset = tf.data.TFRecordDataset(filename, compression_type='')
 
     calib = None
-    frames = []
 
     for data in tqdm(dataset, leave=False):
         frame = open_dataset.Frame()
-        frame.ParseFromString(bytearray(data.numpy()))
+        frame.ParseFromString(data.numpy())
 
         content = frame_utils.parse_range_image_and_camera_projection(frame)
         range_images, camera_projections, _, range_image_top_pose = content
 
         views = {}
-        frames.append((frame.context.name, views))
 
         # once in a sequence, read camera calibration info
         if calib is None:
@@ -143,35 +142,28 @@ def extract_frames_one_seq(filename):
         points_all = np.concatenate(points, axis=0)
         cp_points_all = np.concatenate(cp_points, axis=0)
 
-        # The distance between lidar points and vehicle frame origin.
-        cp_points_all_tensor = tf.constant(cp_points_all, dtype=tf.int32)
-
-        for i, image in enumerate(frame.images):
-            # select relevant 3D points for this view
-            mask = tf.equal(cp_points_all_tensor[..., 0], image.name)
-            cp_points_msk_tensor = tf.cast(tf.gather_nd(cp_points_all_tensor, tf.where(mask)), dtype=tf.float32)
-
+        for image in frame.images:
+            # Camera projection coordinates are integer pixels.
+            mask = cp_points_all[:, 0] == image.name
             pose = np.asarray(image.pose.transform).reshape(4, 4)
             timestamp = image.pose_timestamp
 
             rgb = tf.image.decode_jpeg(image.image).numpy()
 
-            pix = cp_points_msk_tensor[..., 1:3].numpy().round().astype(np.int16)
-            pts3d = points_all[mask.numpy()]
+            pix = cp_points_all[mask, 1:3].astype(np.int16)
+            pts3d = points_all[mask]
 
             views[image.name] = dict(img=rgb, pose=pose, pixels=pix, pts3d=pts3d, timestamp=timestamp)
 
-        if not 'show full point cloud':
-            show_raw_pointcloud([v['pts3d'] for v in views.values()], [v['img'] for v in views.values()])
-
-    return calib, frames
+        yield calib, views
 
 
-def make_crops(output_dir, workers=16, **kw):
+def make_crops(output_dir, workers=os.cpu_count() or 1, **kw):
     tmp_dir = osp.join(output_dir, 'tmp')
     sequences = _list_sequences(tmp_dir)
     args = [(tmp_dir, output_dir, seq) for seq in sequences]
-    parallel_map(crop_one_seq, args, star_args=True, workers=workers, front_num=0)
+    if args:
+        parallel_map(crop_one_seq, args, star_args=True, workers=min(workers, len(args)), front_num=0)
 
 
 def crop_one_seq(input_dir, output_dir, seq, resolution=512):
@@ -199,6 +191,9 @@ def crop_one_seq(input_dir, output_dir, seq, resolution=512):
     cam_distortion = {}
     cam_res = {}
     cam_to_car = {}
+    car_to_depth = {}
+    inv_cam_K = {}
+    axes_inverse = inv(axes_transformation)
     for cam_idx, cam_info in calib:
         cam_idx = str(cam_idx)
         cam_res[cam_idx] = (W, H) = (cam_info['width'], cam_info['height'])
@@ -206,6 +201,8 @@ def crop_one_seq(input_dir, output_dir, seq, resolution=512):
         cam_K[cam_idx] = np.asarray([(f1, 0, cx), (0, f2, cy), (0, 0, 1)])
         cam_distortion[cam_idx] = np.asarray([k1, k2, p1, p2, k3])
         cam_to_car[cam_idx] = np.asarray(cam_info['extrinsics']).reshape(4, 4)  # cam-to-vehicle
+        car_to_depth[cam_idx] = axes_transformation @ inv(cam_to_car[cam_idx])
+        inv_cam_K[cam_idx] = inv(cam_K[cam_idx])
 
     frames = sorted(f[:-3] for f in os.listdir(seq_dir) if f.endswith('.jpg'))
 
@@ -215,15 +212,12 @@ def crop_one_seq(input_dir, output_dir, seq, resolution=512):
     for frame in tqdm(frames, leave=False):
         cam_idx = frame[-2]  # cam index
         assert cam_idx in '12345', f'bad {cam_idx=} in {frame=}'
-        data = np.load(osp.join(seq_dir, frame + 'npz'))
-        car_to_world = data['pose']
+        with np.load(osp.join(seq_dir, frame + 'npz')) as data:
+            car_to_world = data['pose']
+            pos2d = data['pixels'].round().astype(np.uint16)
+            pts3d = data['pts3d']  # already in the car frame
         W, H = cam_res[cam_idx]
-
-        # load depthmap
-        pos2d = data['pixels'].round().astype(np.uint16)
-        x, y = pos2d.T
-        pts3d = data['pts3d']  # already in the car frame
-        pts3d = geotrf(axes_transformation @ inv(cam_to_car[cam_idx]), pts3d)
+        pts3d = geotrf(car_to_depth[cam_idx], pts3d)
         # X=LEFT_RIGHT y=ALTITUDE z=DEPTH
 
         # load image
@@ -237,13 +231,13 @@ def crop_one_seq(input_dir, output_dir, seq, resolution=512):
         # save as an EXR file? yes it's smaller (and easier to load)
         W, H = image.size
         depthmap = np.zeros((H, W), dtype=np.float32)
-        pos2d = geotrf(intrinsics2 @ inv(cam_K[cam_idx]), pos2d).round().astype(np.int16)
+        pos2d = geotrf(intrinsics2 @ inv_cam_K[cam_idx], pos2d).round().astype(np.int16)
         x, y = pos2d.T
         depthmap[y.clip(min=0, max=H - 1), x.clip(min=0, max=W - 1)] = pts3d[:, 2]
         cv2.imwrite(osp.join(out_dir, frame + 'exr'), depthmap)
 
         # save camera parametes
-        cam2world = car_to_world @ cam_to_car[cam_idx] @ inv(axes_transformation)
+        cam2world = car_to_world @ cam_to_car[cam_idx] @ axes_inverse
         np.savez(osp.join(out_dir, frame + 'npz'), intrinsics=intrinsics2,
                  cam2world=cam2world, distortion=cam_distortion[cam_idx])
 

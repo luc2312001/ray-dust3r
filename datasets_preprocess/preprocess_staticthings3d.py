@@ -30,26 +30,28 @@ def get_parser():
     parser.add_argument('--StaticThings3D_dir', required=True)
     parser.add_argument('--precomputed_pairs', required=True)
     parser.add_argument('--output_dir', default='data/staticthings3d_processed')
+    parser.add_argument('--workers', type=int, default=os.cpu_count() or 1, help='Frame workers (default: %(default)s; 1 = serial).')
     return parser
 
 
-def main(db_root, pairs_path, output_dir):
+def main(db_root, pairs_path, output_dir, workers=os.cpu_count() or 1):
     all_scenes = _list_all_scenes(db_root)
 
     # crop images
     args = [(db_root, osp.join(split, subsplit, seq), camera, f'{n:04d}', output_dir)
             for split, subsplit, seq in all_scenes for camera in ['left', 'right'] for n in range(6, 16)]
-    parallel_threads(load_crop_and_save, args, star_args=True, front_num=1)
+    parallel_threads(load_crop_and_save, args, workers=workers, star_args=True, front_num=0)
 
     # verify that all images are there
     CAM = {b'l': 'left', b'r': 'right'}
     pairs = np.load(pairs_path)
-    for scene, seq, cam1, im1, cam2, im2 in tqdm(pairs):
+    views = {(scene, seq, cam, idx) for scene, seq, cam1, im1, cam2, im2 in pairs
+             for cam, idx in ((cam1, im1), (cam2, im2))}
+    for scene, seq, cam, idx in tqdm(views):
         seq_path = osp.join('TRAIN', scene.decode('ascii'), f'{seq:04d}')
-        for cam, idx in [(CAM[cam1], im1), (CAM[cam2], im2)]:
-            for ext in ['clean', 'final']:
-                impath = osp.join(output_dir, seq_path, cam, f"{idx:04n}_{ext}.jpg")
-                assert osp.isfile(impath), f'missing an image at {impath=}'
+        for ext in ('clean', 'final'):
+            impath = osp.join(output_dir, seq_path, CAM[cam], f"{idx:04n}_{ext}.jpg")
+            assert osp.isfile(impath), f'missing an image at {impath=}'
 
     print(f'>> Saved all data to {output_dir}!')
 
@@ -127,4 +129,4 @@ def readFloat(name):
 if __name__ == '__main__':
     parser = get_parser()
     args = parser.parse_args()
-    main(args.StaticThings3D_dir, args.precomputed_pairs, args.output_dir)
+    main(args.StaticThings3D_dir, args.precomputed_pairs, args.output_dir, workers=args.workers)

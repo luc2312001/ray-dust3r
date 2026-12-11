@@ -43,17 +43,19 @@ class HabitatMultiviewCrops:
         base_projection = projections.EquirectangularProjection(self.envmap_height, self.envmap_width)
         self.envmap_projection = projections.RotatedProjection(base_projection, self.R_cam_to_world.T)
         # 3D Rays map associated to each envmap
-        self.envmap_rays = projections.get_projection_rays(self.envmap_projection)
+        self.envmap_rays = None
 
     def compute_pointmap(self, distancemap, position):
+        if self.envmap_rays is None:
+            self.envmap_rays = projections.get_projection_rays(self.envmap_projection)
         # Point cloud associated to each ray
         return self.envmap_rays * distancemap[:, :, None] + position
 
-    def render_viewpoint_data(self, position):
+    def render_viewpoint_data(self, position, include_pointmap=True):
         data = self.lowres_envmap_renderer.render_viewpoint(np.asarray(position))
         colormap = data['observations']['color_equirectangular'][..., :3]  # Ignore the alpha channel
         distancemap = data['observations']['depth_equirectangular']
-        pointmap = self.compute_pointmap(distancemap, position)
+        pointmap = self.compute_pointmap(distancemap, position) if include_pointmap else None
         return ViewpointData(colormap=colormap, distancemap=distancemap, pointmap=pointmap, position=position)
 
     def extract_cropped_camera(self, projection, color_image, distancemap, pointmap, voxelmap=None):
@@ -63,8 +65,10 @@ class HabitatMultiviewCrops:
             color_image, interpolation=cv2.INTER_LINEAR, borderMode=cv2.BORDER_WRAP, single_map=False)
         cropped_distancemap = remapper.convert(
             distancemap, interpolation=cv2.INTER_NEAREST, borderMode=cv2.BORDER_WRAP, single_map=True)
-        cropped_pointmap = remapper.convert(pointmap, interpolation=cv2.INTER_NEAREST,
-                                            borderMode=cv2.BORDER_WRAP, single_map=True)
+        cropped_pointmap = None
+        if pointmap is not None:
+            cropped_pointmap = remapper.convert(pointmap, interpolation=cv2.INTER_NEAREST,
+                                                borderMode=cv2.BORDER_WRAP, single_map=True)
         cropped_voxelmap = (None if voxelmap is None else
                             remapper.convert(voxelmap, interpolation=cv2.INTER_NEAREST, borderMode=cv2.BORDER_WRAP, single_map=True))
         # Convert the distance map into a depth map

@@ -152,6 +152,13 @@ def get_reconstructed_scene(outdir, model, device, silent, image_size, filelist,
         square_ok = model.square_ok
     except Exception as e:
         square_ok = False
+        
+    # Convert Gradio temporary file objects to file paths
+    filelist = [
+        f if isinstance(f, str) else f.name
+        for f in filelist
+    ]
+            
     imgs = load_images(filelist, size=image_size, verbose=not silent, patch_size=model.patch_size, square_ok=square_ok)
     if len(imgs) == 1:
         imgs = [imgs[0], copy.deepcopy(imgs[0])]

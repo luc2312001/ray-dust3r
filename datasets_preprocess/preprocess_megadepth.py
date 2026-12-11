@@ -9,11 +9,11 @@
 import os
 import os.path as osp
 import collections
+from itertools import islice
 from tqdm import tqdm
 import numpy as np
 os.environ["OPENCV_IO_ENABLE_OPENEXR"] = "1"
 import cv2
-import h5py
 
 import path_to_root  # noqa
 from dust3r.utils.parallel import parallel_threads
@@ -26,17 +26,18 @@ def get_parser():
     parser.add_argument('--megadepth_dir', required=True)
     parser.add_argument('--precomputed_pairs', required=True)
     parser.add_argument('--output_dir', default='data/megadepth_processed')
+    parser.add_argument('--workers', type=int, default=os.cpu_count() or 1, help='Frame workers (default: %(default)s; 1 = serial).')
     return parser
 
 
-def main(db_root, pairs_path, output_dir):
+def main(db_root, pairs_path, output_dir, workers=os.cpu_count() or 1):
     os.makedirs(output_dir, exist_ok=True)
 
     # load all pairs
-    data = np.load(pairs_path, allow_pickle=True)
-    scenes = data['scenes']
-    images = data['images']
-    pairs = data['pairs']
+    with np.load(pairs_path, allow_pickle=True) as data:
+        scenes = data['scenes']
+        images = data['images']
+        pairs = data['pairs']
 
     # enumerate all unique images
     todo = collections.defaultdict(set)
@@ -51,12 +52,17 @@ def main(db_root, pairs_path, output_dir):
         os.makedirs(out_dir, exist_ok=True)
 
         # load all camera params
-        _, pose_w2cam, intrinsics = _load_kpts_and_poses(db_root, scene, subscene, intrinsics=True)
+        tags = dict.fromkeys(images[im_id] for im_id in im_idxs)
+        pending = {tag for tag in tags if not osp.isfile(osp.join(out_dir, tag + '.npz'))}
+        if not pending:
+            continue
+        _, pose_w2cam, intrinsics = _load_kpts_and_poses(
+            db_root, scene, subscene, intrinsics=True, image_names=pending, load_points=False)
 
         in_dir = osp.join(db_root, scene, 'dense' + subscene)
         args = [(in_dir, img, intrinsics[img], pose_w2cam[img], out_dir)
-                for img in [images[im_id] for im_id in im_idxs]]
-        parallel_threads(resize_one_image, args, star_args=True, front_num=0, leave=False, desc=f'{scene}/{subscene}')
+                for img in tags if img in pending]
+        parallel_threads(resize_one_image, args, workers=workers, star_args=True, front_num=0, leave=False, desc=f'{scene}/{subscene}')
 
     # save pairs
     print('Done! prepared all pairs in', output_dir)
@@ -71,6 +77,8 @@ def resize_one_image(root, tag, K_pre_rectif, pose_w2cam, out_dir):
     H, W = img.shape[:2]
 
     # load depth
+    import h5py
+
     with h5py.File(osp.join(root, 'depths', osp.splitext(tag)[0] + '.h5'), 'r') as hd5:
         depthmap = np.asarray(hd5['depth'])
 
@@ -103,7 +111,8 @@ def _downscale_image(camera_intrinsics, image, depthmap, resolution_out=(512, 38
     return image, depthmap, intrinsics_out, R_in2out
 
 
-def _load_kpts_and_poses(root, scene_id, subscene, z_only=False, intrinsics=False):
+def _load_kpts_and_poses(root, scene_id, subscene, z_only=False, intrinsics=False,
+                         image_names=None, load_points=True):
     if intrinsics:
         with open(os.path.join(root, scene_id, 'sparse', 'manhattan', subscene, 'cameras.txt'), 'r') as f:
             raw = f.readlines()[3:]  # skip the header
@@ -119,32 +128,25 @@ def _load_kpts_and_poses(root, scene_id, subscene, z_only=False, intrinsics=Fals
             K[1, 2] = cy
             camera_intrinsics[int(camera[0])] = ((int(width), int(height)), K, (k0, 0, 0, 0))
 
-    with open(os.path.join(root, scene_id, 'sparse', 'manhattan', subscene, 'images.txt'), 'r') as f:
-        raw = f.read().splitlines()[4:]  # skip the header
-
     extract_pose = colmap_raw_pose_to_principal_axis if z_only else colmap_raw_pose_to_RT
-
     poses = {}
     points3D_idxs = {}
-    camera = []
+    camera = {}
 
-    for image, points in zip(raw[:: 2], raw[1:: 2]):
-        image = image.split(' ')
-        points = points.split(' ')
-
-        image_id = image[-1]
-        camera.append(int(image[-2]))
-
-        # find the principal axis
-        raw_pose = [float(elem) for elem in image[1: -2]]
-        poses[image_id] = extract_pose(raw_pose)
-
-        current_points3D_idxs = {int(i) for i in points[2:: 3] if i != '-1'}
-        assert -1 not in current_points3D_idxs, bb()
-        points3D_idxs[image_id] = current_points3D_idxs
+    with open(os.path.join(root, scene_id, 'sparse', 'manhattan', subscene, 'images.txt')) as f:
+        records = islice(f, 4, None)  # skip the header
+        for image, points in zip(records, records):
+            image = image.split()
+            image_id = image[-1]
+            if image_names is not None and image_id not in image_names:
+                continue
+            camera[image_id] = int(image[-2])
+            poses[image_id] = extract_pose([float(elem) for elem in image[1:-2]])
+            if load_points:
+                points3D_idxs[image_id] = {int(i) for i in points.split()[2::3] if i != '-1'}
 
     if intrinsics:
-        image_intrinsics = {im_id: camera_intrinsics[cam] for im_id, cam in zip(poses, camera)}
+        image_intrinsics = {im_id: camera_intrinsics[cam] for im_id, cam in camera.items()}
         return points3D_idxs, poses, image_intrinsics
     else:
         return points3D_idxs, poses
@@ -195,4 +197,4 @@ def colmap_raw_pose_to_RT(image_pose):
 if __name__ == '__main__':
     parser = get_parser()
     args = parser.parse_args()
-    main(args.megadepth_dir, args.precomputed_pairs, args.output_dir)
+    main(args.megadepth_dir, args.precomputed_pairs, args.output_dir, workers=args.workers)

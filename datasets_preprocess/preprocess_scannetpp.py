@@ -12,6 +12,10 @@ import argparse
 import os.path as osp
 import re
 from tqdm import tqdm
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
+from functools import lru_cache, partial
+from itertools import islice
 import json
 from scipy.spatial.transform import Rotation
 import pyrender
@@ -21,6 +25,8 @@ import numpy as np
 import cv2
 import PIL.Image as Image
 
+if not __package__:
+    import path_to_root  # noqa: F401
 from dust3r.datasets.utils.cropping import rescale_image_depthmap
 import dust3r.utils.geometry as geometry
 
@@ -47,6 +53,8 @@ def get_parser():
     parser.add_argument('--output_dir', default='data/scannetpp_processed')
     parser.add_argument('--target_resolution', default=920, type=int, help="images resolution")
     parser.add_argument('--pyopengl-platform', type=str, default='', help='PyOpenGL env variable')
+    parser.add_argument('--workers', type=int, default=os.cpu_count() or 1,
+                        help='Image preparation workers (default: %(default)s; 1 = serial).')
     return parser
 
 
@@ -73,7 +81,7 @@ def get_frame_number(name, cam_type='dslr'):
         raise ValueError(f'Invalid name {name}')
 
 
-def load_sfm(sfm_dir, cam_type='dslr'):
+def load_sfm(sfm_dir, cam_type='dslr', image_names=None, load_points=True):
     # load cameras
     with open(osp.join(sfm_dir, 'cameras.txt'), 'r') as f:
         raw = f.read().splitlines()[3:]  # skip header
@@ -83,33 +91,33 @@ def load_sfm(sfm_dir, cam_type='dslr'):
         camera = camera.split(' ')
         intrinsics[int(camera[0])] = [camera[1]] + [float(cam) for cam in camera[2:]]
 
-    # load images
-    with open(os.path.join(sfm_dir, 'images.txt'), 'r') as f:
-        raw = f.read().splitlines()
-        raw = [line for line in raw if not line.startswith('#')]  # skip header
-
     img_idx = {}
     img_infos = {}
-    for image, points in tqdm(zip(raw[0::2], raw[1::2]), total=len(raw) // 2, position=1, leave=False):
-        image = image.split(' ')
-        points = points.split(' ')
+    with open(osp.join(sfm_dir, 'images.txt'), 'r') as f:
+        records = (line for line in f if not line.startswith('#'))
+        for image, points in zip(records, records):
+            image = image.split()
+            idx = image[0]
+            img_name = image[-1]
+            for prefix in ('iphone/', 'video/'):
+                if img_name.startswith(prefix):
+                    img_name = img_name[len(prefix):]
+            if image_names is not None and img_name not in image_names:
+                continue
+            assert img_name not in img_idx, 'duplicate db image: ' + img_name
+            img_idx[img_name] = idx
+            info = dict(intrinsics=intrinsics[int(image[-2])],
+                        path=img_name,
+                        frame_id=get_frame_number(img_name, cam_type),
+                        cam_to_world=pose_from_qwxyz_txyz(image[1:-2]))
+            if load_points:
+                points = points.split()
+                info['sparse_pts2d'] = {int(i): (float(x), float(y))
+                                        for x, y, i in zip(points[::3], points[1::3], points[2::3]) if i != '-1'}
+            img_infos[idx] = info
 
-        idx = image[0]
-        img_name = image[-1]
-        prefixes = ['iphone/', 'video/']
-        for prefix in prefixes:
-            if img_name.startswith(prefix):
-                img_name = img_name[len(prefix):]
-        assert img_name not in img_idx, 'duplicate db image: ' + img_name
-        img_idx[img_name] = idx  # register image name
-
-        current_points2D = {int(i): (float(x), float(y))
-                            for i, x, y in zip(points[2::3], points[0::3], points[1::3]) if i != '-1'}
-        img_infos[idx] = dict(intrinsics=intrinsics[int(image[-2])],
-                              path=img_name,
-                              frame_id=get_frame_number(img_name, cam_type),
-                              cam_to_world=pose_from_qwxyz_txyz(image[1: -2]),
-                              sparse_pts2d=current_points2D)
+    if not load_points:
+        return img_idx, img_infos, {}, {}
 
     # load 3D points
     with open(os.path.join(sfm_dir, 'points3D.txt'), 'r') as f:
@@ -143,7 +151,8 @@ def subsample_img_infos(img_infos, num_images, allowed_name_subset=None):
     return {idx: val for idx, val in img_infos_val}
 
 
-def undistort_images(intrinsics, rgb, mask):
+@lru_cache(maxsize=1)
+def undistortion_maps(intrinsics):
     camera_type = intrinsics[0]
 
     width = int(intrinsics[1])
@@ -181,14 +190,50 @@ def undistort_images(intrinsics, rgb, mask):
         new_K, _ = cv2.getOptimalNewCameraMatrix(K, distortion, (width, height), 1, (width, height), True)
         map1, map2 = cv2.initUndistortRectifyMap(K, distortion, np.eye(3), new_K, (width, height), cv2.CV_32FC1)
 
+    return width, height, geometry.opencv_to_colmap_intrinsics(new_K), map1, map2
+
+
+def undistort_images(intrinsics, rgb, mask):
+    width, height, new_K, map1, map2 = undistortion_maps(tuple(intrinsics))
     undistorted_image = cv2.remap(rgb, map1, map2, interpolation=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT_101)
     undistorted_mask = cv2.remap(mask, map1, map2, interpolation=cv2.INTER_LINEAR,
                                  borderMode=cv2.BORDER_CONSTANT, borderValue=255)
-    new_K = geometry.opencv_to_colmap_intrinsics(new_K)
-    return width, height, new_K, undistorted_image, undistorted_mask
+    return width, height, new_K.copy(), undistorted_image, undistorted_mask
 
 
-def process_scenes(root, pairsdir, output_dir, target_resolution):
+def prepare_render_view(info, *, rgb_dir, mask_dir, output_dir, target_resolution):
+    path = info['path']
+    with Image.open(osp.join(rgb_dir, path)) as source:
+        rgb = np.array(source)
+    with Image.open(osp.join(mask_dir, path[:-3] + 'png')) as source:
+        mask = np.array(source)
+    _, _, K, rgb, mask = undistort_images(info['intrinsics'], rgb, mask)
+    intrinsics = geometry.colmap_to_opencv_intrinsics(K)
+    image, mask, intrinsics = rescale_image_depthmap(
+        rgb, mask, intrinsics, (target_resolution, target_resolution * 3.0 / 4))
+    image.save(osp.join(output_dir, path[:-3] + 'jpg'))
+    return info, image.size, mask, geometry.opencv_to_colmap_intrinsics(intrinsics)
+
+
+def prepare_render_views(prepare, frames, workers):
+    if workers == 1:
+        yield from map(prepare, frames)
+        return
+    # Bound the prepared frames in memory while the main thread renders them.
+    frames = iter(frames)
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        pending = deque(pool.submit(prepare, frame) for frame in islice(frames, workers))
+        while pending:
+            view = pending.popleft().result()
+            frame = next(frames, None)
+            if frame is not None:
+                pending.append(pool.submit(prepare, frame))
+            yield view
+
+
+def process_scenes(root, pairsdir, output_dir, target_resolution, workers=os.cpu_count() or 1):
+    if workers < 1:
+        raise ValueError('workers must be positive')
     os.makedirs(output_dir, exist_ok=True)
 
     # default values from
@@ -220,8 +265,8 @@ def process_scenes(root, pairsdir, output_dir, target_resolution):
         pairs_dir_scene = os.path.join(pairsdir, scene)
         pairs_dir_scene_selected_pairs = os.path.join(pairs_dir_scene, 'selected_pairs.npz')
         assert osp.isfile(pairs_dir_scene_selected_pairs)
-        selected_npz = np.load(pairs_dir_scene_selected_pairs)
-        selection, pairs = selected_npz['selection'], selected_npz['pairs']
+        with np.load(pairs_dir_scene_selected_pairs) as selected_npz:
+            selection, pairs = selected_npz['selection'], selected_npz['pairs']
 
         # set up the output paths
         output_dir_scene_rgb = os.path.join(output_dir_scene, 'images')
@@ -244,16 +289,20 @@ def process_scenes(root, pairsdir, output_dir, target_resolution):
             mesh_kwargs = trimesh.exchange.ply.load_ply(f)
         mesh_scene = trimesh.Trimesh(**mesh_kwargs)
 
+        selection_iphone = [imgname + '.jpg' for imgname in selection if 'frame_' in imgname]
+        selection_dslr = [imgname + '.JPG' for imgname in selection if not 'frame_' in imgname]
+
         # read colmap reconstruction, we will only use the intrinsics and pose here
-        img_idx_dslr, img_infos_dslr, points3D_dslr, observations_dslr = load_sfm(sfm_dir_dslr, cam_type='dslr')
+        img_idx_dslr, img_infos_dslr, _, _ = load_sfm(
+            sfm_dir_dslr, cam_type='dslr', image_names=set(selection_dslr), load_points=False)
         dslr_paths = {
             "in_colmap": sfm_dir_dslr,
             "in_rgb": rgb_dir_dslr,
             "in_mask": mask_dir_dslr,
         }
 
-        img_idx_iphone, img_infos_iphone, points3D_iphone, observations_iphone = load_sfm(
-            sfm_dir_iphone, cam_type='iphone')
+        img_idx_iphone, img_infos_iphone, _, _ = load_sfm(
+            sfm_dir_iphone, cam_type='iphone', image_names=set(selection_iphone), load_points=False)
         iphone_paths = {
             "in_colmap": sfm_dir_iphone,
             "in_rgb": rgb_dir_iphone,
@@ -264,35 +313,21 @@ def process_scenes(root, pairsdir, output_dir, target_resolution):
         pyrender_scene = pyrender.Scene()
         pyrender_scene.add(mesh)
 
-        selection_iphone = [imgname + '.jpg' for imgname in selection if 'frame_' in imgname]
-        selection_dslr = [imgname + '.JPG' for imgname in selection if not 'frame_' in imgname]
+
 
         # resize the image to a more manageable size and render depth
         for selection_cam, img_idx, img_infos, paths_data in [(selection_dslr, img_idx_dslr, img_infos_dslr, dslr_paths),
                                                               (selection_iphone, img_idx_iphone, img_infos_iphone, iphone_paths)]:
             rgb_dir = paths_data['in_rgb']
             mask_dir = paths_data['in_mask']
-            for imgname in tqdm(selection_cam, position=1, leave=False):
-                imgidx = img_idx[imgname]
-                img_infos_idx = img_infos[imgidx]
-                rgb = np.array(Image.open(os.path.join(rgb_dir, img_infos_idx['path'])))
-                mask = np.array(Image.open(os.path.join(mask_dir, img_infos_idx['path'][:-3] + 'png')))
-
-                _, _, K, rgb, mask = undistort_images(img_infos_idx['intrinsics'], rgb, mask)
-
-                # rescale_image_depthmap assumes opencv intrinsics
-                intrinsics = geometry.colmap_to_opencv_intrinsics(K)
-                image, mask, intrinsics = rescale_image_depthmap(
-                    rgb, mask, intrinsics, (target_resolution, target_resolution * 3.0 / 4))
-
-                W, H = image.size
-                intrinsics = geometry.opencv_to_colmap_intrinsics(intrinsics)
-
-                # update inpace img_infos_idx
+            names = dict.fromkeys(selection_cam)
+            frames = (img_infos[img_idx[name]] for name in names)
+            prepare = partial(prepare_render_view, rgb_dir=rgb_dir, mask_dir=mask_dir,
+                              output_dir=output_dir_scene_rgb, target_resolution=target_resolution)
+            prepared = prepare_render_views(prepare, frames, workers)
+            # Keep the OpenGL context on the render thread.
+            for img_infos_idx, (W, H), mask, intrinsics in tqdm(prepared, total=len(names), position=1, leave=False):
                 img_infos_idx['intrinsics'] = intrinsics
-                rgb_outpath = os.path.join(output_dir_scene_rgb, img_infos_idx['path'][:-3] + 'jpg')
-                image.save(rgb_outpath)
-
                 depth_outpath = os.path.join(output_dir_scene_depth, img_infos_idx['path'][:-3] + 'png')
                 # render depth image
                 renderer.viewport_width, renderer.viewport_height = W, H
@@ -397,4 +432,5 @@ if __name__ == '__main__':
     args = parser.parse_args()
     if args.pyopengl_platform.strip():
         os.environ['PYOPENGL_PLATFORM'] = args.pyopengl_platform
-    process_scenes(args.scannetpp_dir, args.precomputed_pairs, args.output_dir, args.target_resolution)
+    process_scenes(args.scannetpp_dir, args.precomputed_pairs, args.output_dir, args.target_resolution,
+                   workers=args.workers)

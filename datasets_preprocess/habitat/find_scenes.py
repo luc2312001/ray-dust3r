@@ -5,7 +5,7 @@
 # --------------------------------------------------------
 # Script to export the list of scenes for habitat (after having rendered them).
 # Usage:
-# python3 datasets_preprocess/preprocess_co3d.py --root data/habitat_processed
+# python3 datasets_preprocess/habitat/find_scenes.py --root data/habitat_processed
 # --------------------------------------------------------
 import numpy as np
 import os
@@ -18,7 +18,8 @@ def find_all_scenes(habitat_root, n_scenes=[100000]):
 
     try:
         fpath = os.path.join(habitat_root, f'Habitat_all_scenes.txt')
-        list_subscenes = open(fpath).read().splitlines()
+        with open(fpath) as f:
+            list_subscenes = f.read().splitlines()
 
     except IOError:
         if input('parsing sub-folders to find scenes? (y/n) ') != 'y':
@@ -49,11 +50,12 @@ def find_all_scenes(habitat_root, n_scenes=[100000]):
     print(f'from {len(list_scenes)} scenes in total')
 
     np.random.shuffle(list_scenes)
-    train_scenes = list_scenes[len(list_scenes) // 10:]
-    val_scenes = list_scenes[:len(list_scenes) // 10]
+    split = len(list_scenes) // 10
+    train_scenes = [os.path.join(scene, name) for scene, names in list_scenes[split:] for name in names]
+    val_scenes = [os.path.join(scene, name) for scene, names in list_scenes[:split] for name in names]
 
     def write_scene_list(scenes, n, fpath):
-        sub_scenes = [os.path.join(scene, id) for scene, ids in scenes for id in ids]
+        sub_scenes = scenes.copy()
         np.random.shuffle(sub_scenes)
 
         if len(sub_scenes) < n:

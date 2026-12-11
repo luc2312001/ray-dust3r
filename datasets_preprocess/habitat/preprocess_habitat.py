@@ -8,18 +8,19 @@
 # export SCENES_DIR="/path/to/habitat/data/scene_datasets/"
 # export OUTPUT_DIR="data/habitat_processed"
 # export PYTHONPATH=$(pwd)
-# python preprocess_habitat.py --scenes_dir=$SCENES_DIR --metadata_dir=$METADATA_DIR --output_dir=$OUTPUT_DIR | parallel -j 16
+# python preprocess_habitat.py --scenes_dir=$SCENES_DIR --metadata_dir=$METADATA_DIR --output_dir=$OUTPUT_DIR --run
 # --------------------------------------------------------
 import os
 import glob
 import json
-import os
+import shlex
+import subprocess
+import sys
+from concurrent.futures import ThreadPoolExecutor
 
 import PIL.Image
-import json
 os.environ["OPENCV_IO_ENABLE_OPENEXR"] = "1"  # noqa
 import cv2
-from habitat_renderer import multiview_crop_generator
 from tqdm import tqdm
 
 
@@ -29,6 +30,8 @@ def preprocess_metadata(metadata_filename,
                         crop_resolution=[512, 512],
                         equirectangular_resolution=None,
                         fix_existing_dataset=False):
+    from habitat_renderer import multiview_crop_generator
+
     # Load data
     with open(metadata_filename, "r") as f:
         metadata = json.load(f)
@@ -41,10 +44,7 @@ def preprocess_metadata(metadata_filename,
         scene_dataset_config_file = os.path.join(scenes_dir, metadata["scene_dataset_config_file"])
     navmesh = None
 
-    # Use 4 times the crop size as resolution for rendering the environment map.
-    max_res = max(crop_resolution)
-
-    if equirectangular_resolution == None:
+    if equirectangular_resolution is None:
         # Use 4 times the crop size as resolution for rendering the environment map.
         max_res = max(crop_resolution)
         equirectangular_resolution = (4*max_res, 8*max_res)
@@ -80,10 +80,10 @@ def preprocess_metadata(metadata_filename,
             # Generate a higher resolution crop
             original_projection, position = multiview_crop_generator.dict_to_perspective_projection(view_params)
             # Render an envmap at the given position
-            viewpoint_data = highres_dataset.render_viewpoint_data(position)
+            viewpoint_data = highres_dataset.render_viewpoint_data(position, include_pointmap=False)
 
             projection = original_projection
-            colormap, depthmap, pointmap, _ = highres_dataset.extract_cropped_camera(
+            colormap, depthmap, _, _ = highres_dataset.extract_cropped_camera(
                 projection, viewpoint_data.colormap, viewpoint_data.distancemap, viewpoint_data.pointmap)
 
             camera_params = multiview_crop_generator.perspective_projection_to_dict(projection, position)
@@ -105,16 +105,30 @@ if __name__ == "__main__":
     parser.add_argument("--scenes_dir", required=True)
     parser.add_argument("--output_dir", required=True)
     parser.add_argument("--metadata_filename", default="")
+    parser.add_argument("--run", action="store_true", help="Run all pending jobs instead of printing commands.")
+    parser.add_argument("--workers", type=int, default=os.cpu_count() or 1,
+                        help="Scene processes with --run (default: %(default)s; 1 = serial).")
 
     args = parser.parse_args()
 
+    if args.workers < 1:
+        parser.error("--workers must be positive")
     if args.metadata_filename == "":
-        # Walk through the metadata dir to generate commandlines
+        commands = []
         for filename in glob.iglob(os.path.join(args.metadata_dir, "**/metadata.json"), recursive=True):
             output_dir = os.path.join(args.output_dir, os.path.relpath(os.path.dirname(filename), args.metadata_dir))
             if not os.path.exists(output_dir):
-                commandline = f"python {__file__} --metadata_filename={filename} --metadata_dir={args.metadata_dir} --scenes_dir={args.scenes_dir} --output_dir={output_dir}"
-                print(commandline)
+                commands.append([sys.executable, __file__, "--metadata_filename", filename,
+                                 "--metadata_dir", args.metadata_dir, "--scenes_dir", args.scenes_dir,
+                                 "--output_dir", output_dir])
+        if args.run and commands:
+            # Separate processes give each scene its own Habitat renderer.
+            with ThreadPoolExecutor(max_workers=min(args.workers, len(commands))) as pool:
+                for _ in pool.map(lambda command: subprocess.run(command, check=True), commands):
+                    pass
+        elif not args.run:
+            for command in commands:
+                print(subprocess.list2cmdline(command) if os.name == "nt" else shlex.join(command))
     else:
         preprocess_metadata(metadata_filename=args.metadata_filename,
                             scenes_dir=args.scenes_dir,

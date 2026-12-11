@@ -14,14 +14,15 @@ import gzip
 import json
 import os
 import os.path as osp
+from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 
-import torch
 import PIL.Image
 import numpy as np
 import cv2
 
+from matplotlib.image import imread
 from tqdm.auto import tqdm
-import matplotlib.pyplot as plt
 
 import path_to_root  # noqa
 import dust3r.datasets.utils.cropping as cropping  # noqa
@@ -57,56 +58,26 @@ def get_parser():
 
     parser.add_argument("--img_size", type=int, default=512,
                         help=("lower dimension will be >= img_size * 3/4, and max dimension will be >= img_size"))
+    parser.add_argument("--workers", type=int, default=os.cpu_count() or 1,
+                        help="Number of frame workers; use 1 for serial processing (default: %(default)s).")
     return parser
 
 
-def convert_ndc_to_pinhole(focal_length, principal_point, image_size):
-    focal_length = np.array(focal_length)
-    principal_point = np.array(principal_point)
-    image_size_wh = np.array([image_size[1], image_size[0]])
-    half_image_size = image_size_wh / 2
-    rescale = half_image_size.min()
-    principal_point_px = half_image_size - principal_point * rescale
-    focal_length_px = focal_length * rescale
-    fx, fy = focal_length_px[0], focal_length_px[1]
-    cx, cy = principal_point_px[0], principal_point_px[1]
-    K = np.array([[fx, 0.0, cx], [0.0, fy, cy], [0.0, 0.0, 1.0]], dtype=np.float32)
-    return K
+def camera_parameters(viewpoint, image_size):
+    rotation = np.array(viewpoint["R"]).T
+    translation = np.array(viewpoint["T"])
+    rotation[:2] *= -1
+    translation[:2] *= -1
 
-
-def opencv_from_cameras_projection(R, T, focal, p0, image_size):
-    R = torch.from_numpy(R)[None, :, :]
-    T = torch.from_numpy(T)[None, :]
-    focal = torch.from_numpy(focal)[None, :]
-    p0 = torch.from_numpy(p0)[None, :]
-    image_size = torch.from_numpy(image_size)[None, :]
-
-    R_pytorch3d = R.clone()
-    T_pytorch3d = T.clone()
-    focal_pytorch3d = focal
-    p0_pytorch3d = p0
-    T_pytorch3d[:, :2] *= -1
-    R_pytorch3d[:, :, :2] *= -1
-    tvec = T_pytorch3d
-    R = R_pytorch3d.permute(0, 2, 1)
-
-    # Retype the image_size correctly and flip to width, height.
-    image_size_wh = image_size.to(R).flip(dims=(1,))
-
-    # NDC to screen conversion.
-    scale = image_size_wh.to(R).min(dim=1, keepdim=True)[0] / 2.0
-    scale = scale.expand(-1, 2)
-    c0 = image_size_wh / 2.0
-
-    principal_point = -p0_pytorch3d * scale + c0
-    focal_length = focal_pytorch3d * scale
-
-    camera_matrix = torch.zeros_like(R)
-    camera_matrix[:, :2, 2] = principal_point
-    camera_matrix[:, 2, 2] = 1.0
-    camera_matrix[:, 0, 0] = focal_length[:, 0]
-    camera_matrix[:, 1, 1] = focal_length[:, 1]
-    return R[0], tvec[0], camera_matrix[0]
+    height, width = image_size
+    scale = min(width, height) / 2.0
+    fx, fy = np.asarray(viewpoint["focal_length"]) * scale
+    cx, cy = np.array([width, height]) / 2.0 - np.asarray(viewpoint["principal_point"]) * scale
+    intrinsics = np.array([[fx, 0, cx], [0, fy, cy], [0, 0, 1]], dtype=rotation.dtype)
+    world_to_camera = np.eye(4, dtype=np.float32)
+    world_to_camera[:3, :3] = rotation
+    world_to_camera[:3, 3] = translation
+    return intrinsics, np.linalg.inv(world_to_camera)
 
 
 def get_set_list(category_dir, split, is_single_sequence_subset=False):
@@ -126,26 +97,79 @@ def get_set_list(category_dir, split, is_single_sequence_subset=False):
     return sequences_all
 
 
+def preprocess_frame(job, *, co3d_dir, output_dir, img_size, frame_data_by_sequence):
+    seq_name, frame_number, filepath = job
+    frame = frame_data_by_sequence[seq_name][frame_number]
+    depth_path = frame["depth"]["path"]
+    mask_path = filepath.replace("images", "masks").replace(".jpg", ".png")
+    assert frame["depth"]["scale_adjustment"] == 1.0
+    camera_intrinsics, camera_pose = camera_parameters(frame["viewpoint"], frame["image"]["size"])
+
+    with PIL.Image.open(osp.join(co3d_dir, filepath)) as image_file:
+        image = image_file.convert("RGB")
+    mask = imread(osp.join(co3d_dir, mask_path))
+    with PIL.Image.open(osp.join(co3d_dir, depth_path)) as depth_file:
+        # PNG stores the bit patterns of float16 depth as uint16. Nearest
+        # neighbor only copies pixels, so decode the floats after resizing.
+        depth_bits = np.asarray(depth_file, dtype=np.uint16)
+    height, width = depth_bits.shape
+    assert mask.shape == depth_bits.shape
+
+    cx, cy = camera_intrinsics[:2, 2].round().astype(int)
+    margin_x = min(cx, width - cx)
+    margin_y = min(cy, height - cy)
+    left, top = cx - margin_x, cy - margin_y
+    right, bottom = cx + margin_x, cy + margin_y
+    image, depth_bits, camera_intrinsics = cropping.crop_image_depthmap(
+        image, depth_bits, camera_intrinsics, (left, top, right, bottom))
+    mask = mask[top:bottom, left:right]
+
+    # Preserve the original resolution calculation based on the uncropped input.
+    resolution = np.array([width, height])
+    scale = (img_size * 3 // 4) / min(height, width) + 1e-8
+    output_resolution = np.floor(resolution * scale).astype(int)
+    if max(output_resolution) < img_size:
+        scale = img_size / max(height, width) + 1e-8
+        output_resolution = np.floor(resolution * scale).astype(int)
+
+    image, depth_bits, camera_intrinsics = cropping.rescale_image_depthmap(
+        image, depth_bits, camera_intrinsics, output_resolution)
+    mask = cv2.resize(mask, image.size, interpolation=cv2.INTER_NEAREST)
+    depth = depth_bits.view(np.float16).astype(np.float32)
+    maximum_depth = depth.max()
+    if maximum_depth == 0 and not np.any(depth):
+        scaled_depth = np.zeros(depth.shape, dtype=np.uint16)
+    else:
+        scaled_depth = (depth / maximum_depth * 65535).astype(np.uint16)
+
+    save_img_path = osp.join(output_dir, filepath)
+    save_depth_path = osp.join(output_dir, depth_path)
+    save_mask_path = osp.join(output_dir, mask_path)
+    for path in (save_img_path, save_depth_path, save_mask_path):
+        os.makedirs(osp.dirname(path), exist_ok=True)
+    image.save(save_img_path)
+    for path, pixels in ((save_depth_path, scaled_depth), (save_mask_path, (mask * 255).astype(np.uint8))):
+        if not cv2.imwrite(path, pixels):
+            raise OSError(f"Could not write {path}")
+
+    np.savez(osp.splitext(save_img_path)[0] + ".npz", camera_intrinsics=camera_intrinsics,
+             camera_pose=camera_pose, maximum_depth=maximum_depth)
+
+
 def prepare_sequences(category, co3d_dir, output_dir, img_size, split, min_quality, max_num_sequences_per_object,
-                      seed, is_single_sequence_subset=False):
-    random.seed(seed)
+                      seed, is_single_sequence_subset=False, workers=os.cpu_count() or 1):
+    if workers < 1:
+        raise ValueError("workers must be at least 1")
+    rng = random.Random(seed)
     category_dir = osp.join(co3d_dir, category)
-    category_output_dir = osp.join(output_dir, category)
     sequences_all = get_set_list(category_dir, split, is_single_sequence_subset)
     sequences_numbers = sorted(set(seq_name for seq_name, _, _ in sequences_all))
 
     frame_file = osp.join(category_dir, "frame_annotations.jgz")
     sequence_file = osp.join(category_dir, "sequence_annotations.jgz")
 
-    with gzip.open(frame_file, "r") as fin:
-        frame_data = json.loads(fin.read())
     with gzip.open(sequence_file, "r") as fin:
         sequence_data = json.loads(fin.read())
-
-    frame_data_processed = {}
-    for f_data in frame_data:
-        sequence_name = f_data["sequence_name"]
-        frame_data_processed.setdefault(sequence_name, {})[f_data["frame_number"]] = f_data
 
     good_quality_sequences = set()
     for seq_data in sequence_data:
@@ -156,94 +180,43 @@ def prepare_sequences(category, co3d_dir, output_dir, img_size, split, min_quali
     if len(sequences_numbers) < max_num_sequences_per_object:
         selected_sequences_numbers = sequences_numbers
     else:
-        selected_sequences_numbers = random.sample(sequences_numbers, max_num_sequences_per_object)
+        selected_sequences_numbers = rng.sample(sequences_numbers, max_num_sequences_per_object)
 
     selected_sequences_numbers_dict = {seq_name: [] for seq_name in selected_sequences_numbers}
-    sequences_all = [(seq_name, frame_number, filepath)
-                     for seq_name, frame_number, filepath in sequences_all
-                     if seq_name in selected_sequences_numbers_dict]
+    if not selected_sequences_numbers_dict:
+        return selected_sequences_numbers_dict
 
-    for seq_name, frame_number, filepath in tqdm(sequences_all):
+    with gzip.open(frame_file, "r") as fin:
+        frame_data = json.load(fin)
+    frame_data_processed = {}
+    for frame in frame_data:
+        seq_name = frame["sequence_name"]
+        if seq_name in selected_sequences_numbers_dict:
+            frame_data_processed.setdefault(seq_name, {})[frame["frame_number"]] = frame
+    del frame_data
+
+    jobs = []
+    for seq_name, frame_number, filepath in sequences_all:
+        if seq_name not in selected_sequences_numbers_dict:
+            continue
         frame_idx = int(filepath.split('/')[-1][5:-4])
         selected_sequences_numbers_dict[seq_name].append(frame_idx)
-        mask_path = filepath.replace("images", "masks").replace(".jpg", ".png")
-        frame_data = frame_data_processed[seq_name][frame_number]
-        focal_length = frame_data["viewpoint"]["focal_length"]
-        principal_point = frame_data["viewpoint"]["principal_point"]
-        image_size = frame_data["image"]["size"]
-        K = convert_ndc_to_pinhole(focal_length, principal_point, image_size)
-        R, tvec, camera_intrinsics = opencv_from_cameras_projection(np.array(frame_data["viewpoint"]["R"]),
-                                                                    np.array(frame_data["viewpoint"]["T"]),
-                                                                    np.array(focal_length),
-                                                                    np.array(principal_point),
-                                                                    np.array(image_size))
+        jobs.append((seq_name, frame_number, filepath))
 
-        frame_data = frame_data_processed[seq_name][frame_number]
-        depth_path = os.path.join(co3d_dir, frame_data["depth"]["path"])
-        assert frame_data["depth"]["scale_adjustment"] == 1.0
-        image_path = os.path.join(co3d_dir, filepath)
-        mask_path_full = os.path.join(co3d_dir, mask_path)
-
-        input_rgb_image = PIL.Image.open(image_path).convert('RGB')
-        input_mask = plt.imread(mask_path_full)
-
-        with PIL.Image.open(depth_path) as depth_pil:
-            # the image is stored with 16-bit depth but PIL reads it as I (32 bit).
-            # we cast it to uint16, then reinterpret as float16, then cast to float32
-            input_depthmap = (
-                np.frombuffer(np.array(depth_pil, dtype=np.uint16), dtype=np.float16)
-                .astype(np.float32)
-                .reshape((depth_pil.size[1], depth_pil.size[0])))
-        depth_mask = np.stack((input_depthmap, input_mask), axis=-1)
-        H, W = input_depthmap.shape
-
-        camera_intrinsics = camera_intrinsics.numpy()
-        cx, cy = camera_intrinsics[:2, 2].round().astype(int)
-        min_margin_x = min(cx, W - cx)
-        min_margin_y = min(cy, H - cy)
-
-        # the new window will be a rectangle of size (2*min_margin_x, 2*min_margin_y) centered on (cx,cy)
-        l, t = cx - min_margin_x, cy - min_margin_y
-        r, b = cx + min_margin_x, cy + min_margin_y
-        crop_bbox = (l, t, r, b)
-        input_rgb_image, depth_mask, input_camera_intrinsics = cropping.crop_image_depthmap(
-            input_rgb_image, depth_mask, camera_intrinsics, crop_bbox)
-
-        # try to set the lower dimension to img_size * 3/4 -> img_size=512 => 384
-        scale_final = ((img_size * 3 // 4) / min(H, W)) + 1e-8
-        output_resolution = np.floor(np.array([W, H]) * scale_final).astype(int)
-        if max(output_resolution) < img_size:
-            # let's put the max dimension to img_size
-            scale_final = (img_size / max(H, W)) + 1e-8
-            output_resolution = np.floor(np.array([W, H]) * scale_final).astype(int)
-
-        input_rgb_image, depth_mask, input_camera_intrinsics = cropping.rescale_image_depthmap(
-            input_rgb_image, depth_mask, input_camera_intrinsics, output_resolution)
-        input_depthmap = depth_mask[:, :, 0]
-        input_mask = depth_mask[:, :, 1]
-
-        # generate and adjust camera pose
-        camera_pose = np.eye(4, dtype=np.float32)
-        camera_pose[:3, :3] = R
-        camera_pose[:3, 3] = tvec
-        camera_pose = np.linalg.inv(camera_pose)
-
-        # save crop images and depth, metadata
-        save_img_path = os.path.join(output_dir, filepath)
-        save_depth_path = os.path.join(output_dir, frame_data["depth"]["path"])
-        save_mask_path = os.path.join(output_dir, mask_path)
-        os.makedirs(os.path.split(save_img_path)[0], exist_ok=True)
-        os.makedirs(os.path.split(save_depth_path)[0], exist_ok=True)
-        os.makedirs(os.path.split(save_mask_path)[0], exist_ok=True)
-
-        input_rgb_image.save(save_img_path)
-        scaled_depth_map = (input_depthmap / np.max(input_depthmap) * 65535).astype(np.uint16)
-        cv2.imwrite(save_depth_path, scaled_depth_map)
-        cv2.imwrite(save_mask_path, (input_mask * 255).astype(np.uint8))
-
-        save_meta_path = save_img_path.replace('jpg', 'npz')
-        np.savez(save_meta_path, camera_intrinsics=input_camera_intrinsics,
-                 camera_pose=camera_pose, maximum_depth=np.max(input_depthmap))
+    # Set lists may include the same frame more than once. Keep the manifest
+    # unchanged, but don't let multiple workers write the same frame.
+    unique_jobs = list(dict.fromkeys(jobs))
+    process_frame = partial(
+        preprocess_frame, co3d_dir=co3d_dir, output_dir=output_dir,
+        img_size=img_size, frame_data_by_sequence=frame_data_processed,
+    )
+    if workers == 1 or len(unique_jobs) < 2:
+        for job in tqdm(unique_jobs):
+            process_frame(job)
+    else:
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            for _ in tqdm(pool.map(process_frame, unique_jobs), total=len(unique_jobs)):
+                pass
 
     return selected_sequences_numbers_dict
 
@@ -251,6 +224,8 @@ def prepare_sequences(category, co3d_dir, output_dir, img_size, split, min_quali
 if __name__ == "__main__":
     parser = get_parser()
     args = parser.parse_args()
+    if args.workers < 1:
+        parser.error("--workers must be at least 1")
     assert args.co3d_dir != args.output_dir
     if args.category is None:
         if args.single_sequence_subset:
@@ -285,7 +260,8 @@ if __name__ == "__main__":
                     min_quality=args.min_quality,
                     max_num_sequences_per_object=args.num_sequences_per_object,
                     seed=args.seed + CATEGORIES_IDX[category],
-                    is_single_sequence_subset=args.single_sequence_subset
+                    is_single_sequence_subset=args.single_sequence_subset,
+                    workers=args.workers,
                 )
                 with open(category_selected_sequences_path, 'w') as file:
                     json.dump(category_selected_sequences, file)

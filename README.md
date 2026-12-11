@@ -340,6 +340,57 @@ Links:
 > [!NOTE]
 > They are not strictly equivalent to what was used to train DUSt3R, but they should be close enough.
 
+#### Dynamic Replica
+
+The [DynamicStereo release](https://github.com/facebookresearch/dynamic_stereo#dataset)
+provides synchronized left/right RGB, depth, and camera annotations. Build a
+DUSt3R stereo index with:
+
+```bash
+python datasets_preprocess/preprocess_dynamic_replica.py --dynamic_replica_dir /path/to/dynamic_replica --split train
+```
+
+For the local left-camera-only validation subset, use consecutive frames instead:
+
+```powershell
+python datasets_preprocess/preprocess_dynamic_replica.py --dynamic_replica_dir D:/Dataset/dynamicreplica --split valid --pair-mode temporal --allow-missing-depth
+```
+
+Load the result with `DynamicReplica(ROOT='data/dynamic_replica_processed', split='valid', resolution=(512, 288))`.
+The index keeps RGB and depth files in place. If the assets move, pass
+`RAW_ROOT` pointing to the extracted split directory (for example, `valid/`).
+Views indexed without depth return an empty validity mask and are not suitable
+for depth-supervised training.
+
+#### DL3DV-10K and Map-free Relocalization
+
+These preprocessors write resized RGB, available depth, and cached camera/pair
+metadata into the output split. Preprocessors default to the logical CPU count
+where they use workers; pass `--workers 1` for serial processing. No CUT3R
+checkout or pair download is needed.
+
+```powershell
+python datasets_preprocess/preprocess_dl3dv.py --dl3dv_dir E:/Dataset/dl3dv --split train
+python datasets_preprocess/preprocess_mapfree.py --mapfree_dir D:/Dataset/val --split val
+```
+
+- **[DL3DV-10K](https://github.com/DL3DV-10K/Dataset):** accepts NeRF
+  `transforms.json` scenes (including `images_8`) and undistorted COLMAP dense
+  workspaces with geometric depth. The latter use the optional `pycolmap`
+  package. `--split` labels the supplied input; pass separate source sets if
+  you need disjoint training and validation. Pairs stay within each capture.
+- **[Map-free Relocalization](https://nianticspatial.com/research/map-free/dataset):**
+  requires the extracted RGB split with `intrinsics.txt` and `poses.txt`.
+  Training uses `overlaps.npz`; validation pairs the reference with posed
+  queries. Test ground-truth poses are withheld. If installed, choose estimated
+  millimeter depth with `--depth-suffix dptkitti` (or another suffix).
+  The separate COLMAP archive alone does not provide the required RGB inputs.
+
+Use `DL3DV(ROOT='data/dl3dv_processed', split='train', resolution=(512, 288))`
+or `MapFree(ROOT='data/mapfree_processed', split='val', resolution=(512, 384))`.
+Views without depth have an empty validity mask. Pass `--require-depth` to
+reject inputs that cannot provide depth-supervised pairs.
+
 ### Demo
 For this training demo, we're going to download and prepare a subset of [CO3Dv2](https://github.com/facebookresearch/co3d) - [Creative Commons Attribution-NonCommercial 4.0 International](https://github.com/facebookresearch/co3d/blob/main/LICENSE) and launch the training code on it.
 The demo model will be trained for a few epochs on a very small dataset.

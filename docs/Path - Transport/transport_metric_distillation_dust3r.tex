@@ -1,0 +1,643 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,microtype,amsmath,amssymb,mathtools,bm,booktabs,tabularx,array,enumitem,xcolor,hyperref,cleveref,algorithm,algpseudocode,float,soul}
+\hypersetup{colorlinks=true,linkcolor=blue!55!black,citecolor=blue!55!black,urlcolor=blue!55!black}
+\setlength{\parskip}{.35em}
+\setlist{itemsep=.2em,topsep=.3em}
+\newcommand{\R}{\mathbb R}\newcommand{\E}{\mathbb E}\newcommand{\Lcal}{\mathcal L}\newcommand{\Rcal}{\mathcal R}\newcommand{\norm}[1]{\left\lVert#1\right\rVert}\newcommand{\T}{\mathsf T}\newcommand{\dd}{\,\mathrm d}
+\definecolor{ProofInk}{HTML}{17466C}
+\definecolor{ProofFill}{HTML}{EFF7FF}
+\newenvironment{proofbox}[1][ProofFill]{%
+  \def\proofboxfill{#1}\proofboxtitle
+}{%
+  \end{minipage}\end{lrbox}%
+  \fcolorbox{ProofInk}{\proofboxfill}{\usebox{\proofboxsave}}\par\medskip
+}
+\newcommand{\proofboxtitle}[1]{%
+  \par\medskip\noindent\begin{lrbox}{\proofboxsave}%
+  \begin{minipage}{\dimexpr\linewidth-2\fboxsep-2\fboxrule\relax}%
+  \raggedright\textcolor{ProofInk}{\textbf{#1}}\par\smallskip
+}
+\newsavebox{\proofboxsave}
+\title{\textbf{Path-Transport Metric Distillation for DUSt3R}\\\large Offline full-light-transport sensitivity as auxiliary geometric supervision}
+\author{Research proposal -- revised methodology}
+\date{December 2026}
+\begin{document}
+\maketitle
+
+\begin{abstract}
+We investigate whether the differential sensitivities of path-traced image formation provide complementary geometric supervision for DUSt3R. A full reference scene, constructed offline from all available ground-truth observations, supports direct and indirect light transport. During ordinary pairwise training, only the current pair's scale-aligned pointmap residuals enter a cached, randomized Gauss--Newton transport metric. We adopt analytic smooth derivatives with fixed reference visibility, and compare constant environment illumination, uniformly random directional lights, and rotationally invariant spherical-harmonic illumination marginalization. Block normalization is a separate optional modification of the metric, not a physical illumination condition. We derive the objectives, estimators, bias properties and gradient propagation, and specify staged validation before expensive fine-tuning. No predicted surface, online ray tracing, multi-pair grouping, interpolated observation mapping, or architectural change is required. The empirical value of indirect transport and the cost of preprocessing remain open questions.
+\end{abstract}
+\tableofcontents\newpage
+\section{Objective and scope}
+DUSt3R predicts two dense pointmaps from an image pair \cite{wang2024dust3r}. We retain the original proposal's interpretation: compare hypothetical rendered observations of predicted and reference geometry under identical artificial lighting, not the input photographs. The physical comparison is linearized at reference geometry and distilled offline. The question is whether the resulting nonlocal, image-formation-sensitive error weighting improves a finite-capacity predictor beyond ordinary point regression and cheaper local or nonlocal geometry losses. It adds no independent ground-truth information. Inference and original confidence supervision remain unchanged.
+
+The initial study uses homogeneous diffuse material, finite bounce depth, linear radiance and one indivisible transport loss. We defer material variation, point-light placement, learned lighting selection, stratification, visibility-boundary differentiation, advanced compression and online rendering. Direct-only rendering is an experimental control, not a separate term in the training loss. A preliminary feasibility study must determine whether the cost and approximation are justified before large-scale caches are constructed.
+\section{Training information and coordinate conventions}
+A scene $s$ contains $M_s$ observations $(I_i,D_i,K_i,R_i,t_i)$, with camera-to-world rotation and translation $(R_i,t_i)$ and optical-axis depth $D_i$. For valid pixel $u$,
+\begin{equation}x_i^w(u)=R_iD_i(u)K_i^{-1}\tilde u+t_i.\end{equation}
+Ray-length depths instead require normalized backprojection. Audit units, resizing, cropping and camera conventions. A minibatch of \texttt{view1} and \texttt{view2} contains ordinary pairs; unrelated scenes must never be fused simply because they share a batch. All available observations of a single scene can contribute to its offline reference geometry, even when they are absent from a particular training pair.
+
+For an ordered pair $a=(r,i)$, both predicted pointmaps $p_{a,k}$, $k\in\{r,i\}$, use camera $r$'s frame. Targets are $y_{a,k}(u)=R_r^\T(x_k^w(u)-t_r)$. Stack valid points from both views in $p_a,y_a$ and define
+\begin{equation}z(p_a)=\frac{\sum_l b_l\norm{p_{a,l}}}{\sum_l b_l},\qquad s_a=\frac{z(y_a)}{z(p_a)},\qquad e_{a,l}=R_r(s_ap_{a,l}-y_{a,l}).\label{eq:residual}\end{equation}
+Use uniform valid-point weights $b_l$ initially, the original pair gauge, and stable numerical floors. Normalize over the full valid pair before selecting auxiliary samples. No per-view scale fitting or rigid alignment is introduced. The original DUSt3R loss is unchanged. Residuals are world-coordinate displacements in reference units, matching the cached derivatives; translation cancels. The auxiliary branch cannot recover the removed global pair-scale gauge.
+\section{Full reference scene and pair-restricted supervision}
+Construct a single nonduplicated ray-intersectable reference scene $v_s^*\in\R^{3N_s}$ with fixed topology from all available ground-truth observations. Prefer complete, accurately registered synthetic geometry for the pilot; depth fusion is an alternative but may produce holes, spurious surfaces or missing off-camera reflectors. Do not concatenate overlapping depth sheets. Reference geometry is privileged training information only.
+
+\paragraph{Direct indexed correspondence.} Each eligible pointmap pixel has a recorded reference vertex ID established offline, for example by retaining observed vertices during reference construction or exact association to a suitably resolved fused mesh. Use a strict distance and support check for approximate associations; reject unreliable entries, report coverage and association error. No bilinear interpolation is required. The residual is a displacement of the associated reference vertex, not an absolute replacement of its position. This ensures zero residual leaves the scene unchanged even if a small association offset exists. This indexing requirement is a real preprocessing constraint; a generic mesh need not already have such correspondences.
+
+\paragraph{Sampling.} For view $k$, sample $n_k$ eligible valid pixels uniformly without replacement from $\mathcal D_k$, with marginal inclusion probability $n_k/|\mathcal D_k|$. Fix the sampled IDs per image initially for reproducibility; sample counts are chosen by coverage and cost. Do not claim uniform surface area: image sampling overrepresents large projected regions. No curvature or transport importance sampling is needed initially. Sampling defines a restricted deformation model, not an unbiased estimate of the dense quadratic: off-diagonal products have different inclusion probabilities from diagonal products. In particular, multiplying a sampled quadratic by one inverse inclusion probability is generally incorrect. Evaluate sample-density sensitivity before scaling.
+
+Let $P_a$ select the sampled residuals from $e_a$ and let $A_a$ scatter them into reference vertex blocks. If both views map to a common vertex, use fixed averaging of its associated residuals, so duplicate observations do not double its displacement. Unsampled and unobserved vertices are fixed. Then
+\begin{equation}v_a(e)=v_s^*+A_aP_ae_a.\label{eq:lift}\end{equation}
+Write $M_a=A_aP_a$. This sparse mapping uses direct indexing only. Averaging may hide disagreement between views; the original regression loss still supervises both. As a simpler fallback, evaluate two independently restricted losses (losing their cross terms). A sparse displacement with fixed neighbors can create artificial local strain; test sample density and realistic coherent perturbations rather than treating this as exact predicted geometry. The full scene participates in light paths, but gradients reach only the current pair's pointmaps. This does not impose consistency across separate forward passes.
+
+\paragraph{Observation cameras.} Fix a small set of supported reference cameras and pixel masks for each scene-level cache, independent of the current pair. Prefer actual dataset cameras; defer virtual-camera design. Measurements should cover the supervised regions and their indirect effects. Reuse a scene cache only if cameras, weights, lighting law, geometry and coordinate conventions are unchanged. A pair-specific measurement policy requires a different cache; it is not assumed equivalent.
+\section{Physical measurement and local metric}
+The rendering equation \cite{kajiya1986rendering} is
+\begin{equation}L_o(x,\omega_o)=L_e(x,\omega_o)+\int_{\Omega^+(n_x)} f_r L_i(x,\omega_i)(n_x^\T\omega_i)_+\dd\omega_i.\end{equation}
+Use a fixed Lambertian BRDF $f_r=\rho/\pi$, $0<\rho<1$, a declared finite bounce depth, fixed exposure and no nonlinear tone mapping. For a camera $j$ and illumination $l$, let $r_{jl}(v)$ be expected vectorized linear radiance, $W_j\succeq0$ fixed pixel/channel weights including valid-count normalization, and $a_j$ camera probabilities. Use weights independent of illumination to preserve linearity and rotational symmetry arguments. Let $\mu$ denote the chosen illumination law. The hypothetical nonlinear objective is
+\begin{equation}\Lcal_{\rm render}(e_a)=\E_{j,l}\norm{W_j^{1/2}[r_{jl}(v_s^*+M_ae_a)-r_{jl}(v_s^*)]}^2.\label{eq:nonlinear}\end{equation}
+The expectation is taken after squaring, not before. Direct and indirect contributions are summed before comparison. All lighting is synthetic and independent of the RGB inputs.
+
+Let $J_{jl}^{\rm fv}$ be the derivative of the fixed-visibility smooth surrogate (Section~\ref{sec:diff}). With $\delta v=M_ae_a$, the corresponding local image change is $J_{jl}^{\rm fv}\delta v+O(\norm{\delta v}^2)$ when smooth derivatives are locally Lipschitz. Under integrable bounds on the remainder,
+\begin{equation}H_s=\E_{j,l}[(J_{jl}^{\rm fv})^\T W_jJ_{jl}^{\rm fv}],\qquad \Lcal_{\rm TM}=e_a^\T M_a^\T H_sM_ae_a.\label{eq:metric}\end{equation}
+The quadratic is PSD and approximates the squared \emph{fixed-visibility} measurement to third order in $\delta v$ under those assumptions. It is not generally a Taylor approximation to unrestricted rendering: omitted visibility derivatives can be first order. For the smooth surrogate the exact zero-residual Hessian is $2H_s$. The metric is a Gauss--Newton matrix, not necessarily Fisher information. Its nullspace includes geometric modes unseen by the chosen measurement and by the mapping. Its off-diagonal blocks couple displacements at distinct vertices; nonlocality may arise from projection, normal estimation or indirect transport, so attribution requires controls.
+
+\section{Illumination bias and four evaluation modes}
+\subsection{What bias means here}
+A fixed lighting direction may strongly prefer particular displacement modes. For a measurement with first-order sensitivity $w$, two equal-length displacements can have unequal $(w^\T\delta x)^2$. The local quadratic is even in the entire residual, $q(e)=q(-e)$, so exact opposite perturbations have equal loss, unlike general nonlinear rendering. Distant Lambertian illumination depends directly on the normal rather than absolute point position; point emitters introduce distance and direction changes. Anisotropy affects optimization and finite-capacity learning, even though the reference remains a zero-loss solution. We distinguish arbitrary external-axis preference from intrinsic scene/camera anisotropy and Monte Carlo error. Forcing $H\propto I$ would erase the very structure under investigation. The first three modes define alternative physical measurement ensembles; the fourth modifies any of their metrics. Do not sum all four as training objectives.
+
+\subsection{Mode I: constant environment}
+Fix a positive constant incident radiance on the sphere. This is the degree-zero SH control after radiometric rescaling. For a single unobstructed Lambertian patch in a fixed pixel, the direct outgoing radiance is independent of the patch normal, so its smooth direct normal derivative is zero. Occlusion at the reference, indirect transport and the camera measurement can still yield nonzero sensitivity. Rotational symmetry of the lighting law alone does not ensure useful supervision.
+
+\subsection{Mode II: random directional lights}
+Draw $\omega\sim\operatorname{Unif}(\mathbb S^2)$ independently, e.g. draw $z\sim\operatorname{Unif}[-1,1]$ and $\phi\sim\operatorname{Unif}[0,2\pi)$ independently and set
+\[
+ \omega=(\sqrt{1-z^2}\cos\phi,\sqrt{1-z^2}\sin\phi,z).
+\]
+Each configuration has one distant directional emitter of fixed incident strength $E_0$ and a black background apart from it. Define
+\begin{equation}H_{\rm dir}=\sum_j\frac{a_j}{4\pi}\int_{\mathbb S^2}J_j(\omega)^\T W_jJ_j(\omega)\dd\omega.\end{equation}
+For a planar diffuse patch at normal $n$, the direct first variation for tangential normal perturbation $\delta n$ is $(\rho E_0/\pi)V^*\mathbf1_{n^\T\omega>0}\omega^\T\delta n$. In the unobstructed case, isotropic directions give
+\begin{equation}\E_\omega[\mathbf1_{n^\T\omega>0}(\omega^\T\delta n)^2]=\frac16\norm{\delta n}^2,\end{equation}
+by symmetry of the even integrand and $\E[\omega\omega^\T]=I_3/3$. Thus the expected direct metric is isotropic in this particular tangent plane, not in general vertex space. Opposite light directions do not guarantee isotropic second moments; neither does finite random sampling. Use ordinary independent draws, no stratification or optimized selection. Dark configurations are part of the defined distribution, not silently rejected.
+
+\paragraph{Judgement.} A practical baseline with existing single-light renderers. The population illumination law is rotation invariant and captures high-frequency angular responses, while finite caches may favor particular directions. Indirect visibility and camera geometry can still produce genuine anisotropy. Compare multiple cache seeds at equal probe counts. Directional light avoids arbitrary finite source positions and distance singularities.
+\subsection{Mode III: spherical harmonic illumination marginalization}
+For fixed geometry and material, expected radiance is linear in illumination, including multiple bounces. Write $r_j(v;l)=\int \mathcal T_j(v,\omega)l(\omega)\dd\omega$, with vector-valued directional response $\mathcal T_j$. Choose real orthonormal spherical harmonics $Y_{\ell m}$ over solid angle, retaining complete bands $0\leq\ell\leq L$, $-\ell\leq m\leq\ell$; $Q=(L+1)^2$. Define
+\begin{align}B_{jq}(v)&=\int_{\mathbb S^2}\mathcal T_j(v,\omega)Y_q(\omega)\dd\omega,\\r_j(v;a)&=\sum_q a_q B_{jq}(v),\qquad J_{jq}=\partial B_{jq}/\partial v\big|_{v^*}^{\rm fv}.\end{align}
+For mathematical probes with $\E[aa^\T]=\operatorname{diag}(\beta_q)$, $\beta_q\geq0$,
+\begin{align}H_{\rm SH}&=\sum_j a_j^{\rm cam}\E_a\left[(\sum_q a_qJ_{jq})^\T W_j(\sum_r a_rJ_{jr})\right]\\&=\sum_j a_j^{\rm cam}\sum_q\beta_q J_{jq}^\T W_jJ_{jq}.\label{eq:sh}\end{align}
+Here $a_j^{\rm cam}$ denotes the previously defined camera probability, to distinguish it from illumination coefficients. Equal weights within each band ($\beta_{\ell m}=\beta_\ell$) ensure rotational invariance of the illumination second moment, not necessarily of the full coefficient law. It is the covariance only for centered coefficients. Use $\beta_q=1/Q$ initially to fix total coefficient second moment; alternative band weights change the metric. Degree zero is constant illumination up to normalization ($Y_{00}=1/\sqrt{4\pi}$). Start with $L=1$ and consider $L=2$ only if useful; a degree-zero control is already Mode I.
+
+\paragraph{Equivariance.} For a joint rotation $R$ of geometry, cameras and all relevant scene quantities, let $U_R=I_{N_s}\otimes R$. Within a complete band, real harmonics transform by an orthogonal matrix $O_\ell(R)$. Because $\beta_\ell I$ commutes with $O_\ell$, summing the squared basis responses cancels the basis rotation, giving $H_{\rm SH}(Rv^*)=U_R H_{\rm SH}(v^*)U_R^\T$, assuming unchanged sensor coordinates, reference support, derivative conventions and exact integration. The same population property holds for Mode II and Mode I. This is equivariance, not isotropy at a fixed scene; a finite randomized sketch or noisy derivative may violate it. Incomplete bands can introduce preferred axes.
+
+\paragraph{Relation to random directional lights.} If the directional derivative field is square integrable, Parseval's identity applied componentwise to $W_j^{1/2}J_j(\omega)\delta v$ gives
+\begin{equation}\int\norm{W_j^{1/2}J_j(\omega)\delta v}^2\dd\omega=\sum_{\ell,m}\norm{W_j^{1/2}J_{j,\ell m}\delta v}^2.\end{equation}
+This assumes consistent unit directional-response conventions. With appropriate overall scaling and unweighted bands, the complete-basis limit reproduces the angular mean of Mode II. Finite bands suppress high-frequency angular sensitivity; the two strategies are not unrelated physical sources of supervision.
+
+\paragraph{Implementation and judgement.} Signed harmonics or signed random coefficients are mathematical probes, not physical negative lights; use signed linear accumulation or differences of nonnegative renders, without clipping. For environment-terminating paths, evaluate $Y_q$ at the terminal incident direction and multiply by path throughput. Shared paths can accumulate several coefficients without retracing geometry if the sampling law has support for all modes and weights are correct. This reduces possible traversal overhead but increases arithmetic, memory and differentiation cost; it is not a guaranteed speedup. Low-order SH offers controlled angular bandwidth and removes arbitrary chosen directions structurally, but may suppress informative sharp angular effects. Prefer Mode II if existing renderer support or variance makes SH prohibitively expensive. No new renderer feature is mandatory before the simple pilot.
+\subsection{Mode IV: block-normalized transport metric}
+Partition any scene metric $H$ into $3\times3$ blocks $H_{ij}$; $H_{ii}$ determines the penalty for isolated vertex displacement, while $H_{ij}$ couples distinct vertices. Set $D=\operatorname{blockdiag}(H_{11},\ldots,H_{NN})$. To avoid unit-dependent fractional powers, use a positive scalar $h_0$ with the units of $H$, e.g. $\operatorname{tr}(H)/(3N)$ on supported vertices (skip zero-sensitivity scenes), $\bar H=H/h_0$, $\bar D=D/h_0$, and
+\begin{equation}C_\alpha=(\bar D+\epsilon I)^{-\alpha/2},\quad H_\alpha=C_\alpha H C_\alpha,\qquad 0\leq\alpha\leq1.\label{eq:block}\end{equation}
+The regularizer $\epsilon>0$ is dimensionless. PSD is preserved because $x^\T H_\alpha x=(C_\alpha x)^\T H(C_\alpha x)\geq0$. If $H_{ii}$ has eigenvalues $h_0\nu_{ik}$, the new isolated-displacement eigenvalues are $h_0\nu_{ik}/(\nu_{ik}+\epsilon)^\alpha$. For $\alpha=1$ and well-supported directions they approach $h_0$; zero modes remain zero. Cross blocks become $C_iH_{ij}C_j$, retaining normalized coupling but changing its magnitude and direction. If $H$ is already equivariant, this construction is equivariant as well, since block functions commute with joint orthogonal rotations.
+
+\paragraph{Judgement.} Useful if raw metrics overemphasize a few vertices or directions, but full whitening can amplify weak noisy modes, remove useful normal sensitivity and change the physical interpretation. It cannot repair missing visibility derivatives or undo derivative-estimation bias. Use $\alpha=0$ by default; test partial normalization and regularization only when diagnostics show excessive anisotropy. Construct blocks in reference-vertex space before the pair pullback so the scene cache remains reusable; duplicate observation averaging can still affect local sensitivity in pointmap space. This is a cross-cutting modifier of Modes I--III, not a fourth light source.
+
+\section{Randomized Jacobian distillation}
+For each row $k$ sample camera $j_k$ from $a_j^{\rm cam}$ and an independent Rademacher image cotangent $\xi_k$ with $\E[\xi_k\xi_k^\T]=I$. Use constant illumination in Mode I and a sampled directional source in Mode II. In Mode III either sample $q$ with probability $p_q>0$ and multiply its VJP by $\sqrt{\beta_q/p_q}$, or sample signed coefficients with the prescribed second moment and use a joint basis VJP. Then
+\begin{equation}h_k=J_{j_k,l_k}^\T W_{j_k}^{1/2}\xi_k,\qquad S_s=\operatorname{row}_k(h_k^\T),\qquad \E[S_s^\T S_s/K]=H_s.\end{equation}
+For the SH single-basis option, $J_{j_k,l_k}=\sqrt{\beta_q/p_q}J_{j_kq}$. The mean identity assumes exact VJPs, correctly distributed rows, conditional identity second moment for the image probe given the camera and light, and fixed measurement weights. Independence between different rows is not required for the mean, but matters for the independent-sample variance formulas. No dense Jacobian is constructed. The cached auxiliary loss is
+\begin{equation}\boxed{\widehat\Lcal_{\rm TM}(e_a)=\frac1K\norm{S_sM_ae_a}^2.}\label{eq:sketch}\end{equation}
+A VJP is exact reverse-mode multiplication for the chosen derivative, not itself a rank-$K$ approximation. The metric approximation has rank at most $K$. For block normalization compute $\widehat H_{ii}=S_i^\T S_i/K$ from each three-column block and replace $S_i$ by $S_i C_i$. The resulting PSD metric exactly normalizes the empirical sketch, but its expectation is not generally the population normalized metric because the normalization is nonlinear in the estimate. Validate independently cached blocks or use sufficient samples. Compare $K$ separately from illumination bandwidth and derivative sample count. Evaluate held-out probes to detect frozen-sketch overfitting.
+\section{Analytic fixed-visibility derivatives}\label{sec:diff}
+A full shape derivative of rendering includes smooth interior terms and moving discontinuity terms associated with primary visibility, cast shadows and secondary ray intersections \cite{loubet2019,zhang2020pathspace,zhou2024implicit}. Analytic boundary integrands do not guarantee reliable numerical integration. We explicitly discard all moving-visibility boundary terms in the initial method. Forward transport still uses reference visibility, including reference occlusion along indirect paths. We do not set visibility to one. The derivative is that of a locally frozen path-support surrogate, not an unbiased estimator of the full shape derivative.
+
+Fix a path parameterization and reference sampling measure. For reference path samples $\gamma$ with reference visibility and hit identities, express the smooth surrogate as $r^{\rm fv}_{jl}(v)=\int_{\Gamma^*}F_{jl}(\gamma,v;V^*)\dd\mu^*(\gamma)$. Here $F$ includes all appropriate geometric Jacobians and reference quadrature weights. Away from degeneracies, with dominated derivatives,
+\[
+ J^{\rm fv}_{jl}h=\int_{\Gamma^*} \partial_v F_{jl}(\gamma,v^*;V^*)h\dd\mu^*(\gamma).
+\]
+Keep topology, visibility and sampling-support decisions fixed; differentiate smooth hit coordinates, normals, scattering, transport factors and illumination evaluation consistently. At grazing intersections or cosine kinks use a documented reference-only rejection or regularization policy and report it. Different parameterizations may define different frozen surrogates; finite differences must match the actual implementation. A small perturbation does not guarantee stable visibility in the full renderer.
+\subsection{Explicit smooth geometry differentials}
+For a triangle with vertices $a,b,d$, write $N=(b-a)\times(d-a)$ and $n=N/\norm{N}$. For a vertex perturbation,
+\begin{align}
+ \delta N&=(\delta b-\delta a)\times(d-a)+(b-a)\times(\delta d-\delta a),\\
+ \delta n&=(I-nn^\T)\delta N/\norm{N}.
+\end{align}
+Use the actual shading-normal convention of the forward renderer; if interpolated normals are used, differentiate their interpolation and normalization as well.
+For a ray $o+\tau w=a+\lambda(b-a)+\mu(d-a)$, the fixed-hit differential satisfies
+\begin{equation}
+ [w,-(b-a),-(d-a)]
+ \begin{bmatrix}\delta\tau\\\delta\lambda\\\delta\mu\end{bmatrix}
+ =\delta a+\lambda(\delta b-\delta a)+\mu(\delta d-\delta a)-\delta o-\tau\delta w .
+\end{equation}
+Thus $\delta x=\delta o+w\delta\tau+\tau\delta w$. This is valid for nonsingular intersections; a change of hit identity is deliberately excluded from the fixed-visibility derivative.
+
+For a fixed directional emitter, the smooth direct response is
+\begin{equation}
+ \delta D_l=\frac{\rho E_0}{\pi}V_l\mathbf 1_{\{n^\T l>0\}}l^\T\delta n .
+\end{equation}
+For a fixed point emitter, with $r=\norm{c_l-x}$ and $l=(c_l-x)/r$,
+\begin{equation}
+ \delta D_l=\frac{\rho I_0}{\pi}V_l\mathbf 1_{\{n^\T l>0\}}
+ \left[\frac{l^\T\delta n}{r^2}+\frac{(3(n^\T l)l-n)^\T\delta x}{r^3}\right].
+\end{equation}
+Here $V_l$ is evaluated at the reference and held fixed. Point emitters are not required in the proposed modes; the formula is retained only as a reference for comparison.
+
+For two path vertices $x,y$, let $d=y-x$, $r=\norm{d}$, $\omega=d/r$. Then $\delta r=\omega^\T(\delta y-\delta x)$ and $\delta\omega=(I-\omega\omega^\T)(\delta y-\delta x)/r$. For positive incidence on both surfaces, put $a_x=n_x^\T\omega$ and $a_y=-n_y^\T\omega$. The smooth exchange factor $G=V a_xa_y/r^2$ has differential
+\begin{equation}
+ \delta G=V\left[\frac{a_y\delta a_x+a_x\delta a_y}{r^2}
+ -\frac{2a_xa_y\delta r}{r^3}\right],
+\end{equation}
+where $\delta a_x=\delta n_x^\T\omega+n_x^\T\delta\omega$ and $\delta a_y=-\delta n_y^\T\omega-n_y^\T\delta\omega$.
+In an area-parameterized path integral also differentiate surface area Jacobians; in a ray-sampling parameterization instead differentiate the corresponding sampling map and weights consistently. Do not multiply both representations' geometry factors into the same estimator.
+
+For an interior next-event contribution $F_b=\beta_b D_b$, with path throughput $\beta_1=1$ and $\beta_{b+1}=\beta_b w_b$, apply
+\begin{align}
+ \delta F_b&=D_b\delta\beta_b+\beta_b\delta D_b,\\
+ \delta\beta_{b+1}&=w_b\delta\beta_b+\beta_b\delta w_b .
+\end{align}
+Here $w_b$ denotes the actual continuation weight, including BRDF, cosine and sampling factors as appropriate to the chosen parameterization. Differentiate all geometry-dependent factors and any sampling-coordinate transformation consistently; sampling densities used solely as numerical quadrature weights at the reference must not be spuriously differentiated. Sum contributions over all supported depths. The transposes of these local analytic linear maps can be accumulated in reverse order to obtain a VJP without forming a dense Jacobian.
+
+
+\subsection{Environment response and indirect paths}
+For an environment sample with fixed world incident direction, $\delta l(\omega)=0$; if a differentiable sampling map moves the terminal direction, include $\nabla_{\mathbb S^2}l(\omega)^\T\delta\omega$ and the consistent measure differential. Constant environment has zero angular derivative. SH responses have analytic angular derivatives. For direct environment integration in fixed direction coordinates, $\delta D=(\rho/\pi)\int V^* l(\omega)\mathbf1_{n^\T\omega>0}\omega^\T\delta n\dd\omega$. For indirect transport, differentiate every smooth path contribution using the product rule, sum all depths, then form the VJP; no separate direct and indirect training losses. Reference visibility is applied at all path segments. For delta directional emitters use the corresponding direct connection integrand rather than treating the delta as a smooth environment function.
+
+\subsection{Numerical bias and verification}
+If $\widehat h=h+\eta$ is conditionally unbiased for a fixed probe, then $\E[(\widehat h^\T\delta v)^2]=(h^\T\delta v)^2+\delta v^\T\operatorname{Cov}(\eta)\delta v$. Average $L_{\rm rep}$ independent derivative replicates of the same probe before squaring to reduce this variance contribution by $1/L_{\rm rep}$. Independent cross-products can diagnose this bias but yield potentially indefinite sample metrics and are not the default loss. Replication cannot remove fixed-visibility bias, incorrect derivatives or geometry discretization errors.
+
+First test analytic VJPs against central finite differences of the identical frozen surrogate with shared random numbers, fixed hit identities and fixed support. Then compare against high-sample unrestricted renders under small perturbations. The latter measures approximation error, not just derivative correctness. Sweep step size and sample count, test direct and indirect configurations, and isolate problematic grazing or near-contact geometry. The earlier failing native visibility VJP is not used in cache construction. No numerical reliability is claimed until these checks succeed.
+\section{Joint objective and activation}
+\begin{equation}\boxed{\Lcal(\theta)=\Lcal_{\rm DUSt3R}(\theta)+\lambda\,g_a\frac1K\norm{S_sM_ae_a(\theta)}^2.}\label{eq:total}\end{equation}
+The main confidence-aware loss is preserved and auxiliary weighting is independent of predicted confidence. Enable transport only when pilot residual tests support local fidelity. A simple late activation or fixed warm-up is the default. Optionally use $\epsilon_a=\sqrt{\sum_l\norm{e_{a,l}}^2/n_a}/D_s$ on the full valid pair, where $D_s>0$ is a fixed characteristic scene length, and $g_a=\operatorname{stopgrad}[(1+(\epsilon_a/\tau)^p)^{-1}]$ for $p>0$. Choose $\tau$ from measured fidelity, not an arbitrary percentage. Positional RMSE alone cannot guarantee small normal or visibility changes; evaluate local high-frequency deformation as well. Record activation coverage; a gate can favor easier examples. If no usable neighborhood covers typical pretrained errors, do not proceed with the linearized objective.
+
+Let $U=I\otimes R_r$ and $z=z(p_a)$. Differentiation of scale normalization yields
+\begin{align}\dd s_a&=-s_a(\nabla_p z)^\T\dd p/z,\\J_{e,p}&=U[s_a I-(s_a/z)p(\nabla_p z)^\T],\\(\nabla_p z)_l&=\frac{b_l}{\sum_j b_j}\frac{p_l}{\norm{p_l}}.\end{align}
+At nondegenerate inputs, $J_{e,p}p=0$ since $(\nabla z)^\T p=z$. With the gate treated as constant the online auxiliary gradient is $2\lambda g_a J_{e,\theta}^\T M_a^\T S_s^\T S_s M_ae_a/K$. No renderer derivative is computed online. Detaching the scale changes the specified gradient and is not the default. Match auxiliary gradient strength across modes through validation, not arbitrary brightness. Report raw trace, normalization and selected weights; equal radiometric strength does not imply equal derivative strength.
+
+Section~\ref{sec:lighting-gain} derives an activation criterion: the cache must
+see the mode, and its bias and variance must be small enough for the chosen
+weight. The residual-size gate is a heuristic for staying local, not an
+estimate of this criterion.
+\section{Preprocessing, training and inference}
+\begin{algorithm}[H]
+\caption{Offline scene-level cache}
+\begin{algorithmic}[1]
+\Require Scene $s$ reference observations, camera weights, lighting mode, $K>0$
+\State Build one reference scene; record valid pixel-to-vertex IDs and fixed sample indices
+\State Fix measurement cameras, masks, material, bounce limit and coordinate units
+\For{$k=1,\ldots,K$}
+\State Sample camera, illumination probe and image cotangent according to the selected mode
+\State Hold this probe fixed; average its fixed-visibility VJPs across path replicates
+\State Store $S_{s,k,:}=h_k^\T$
+\EndFor
+\State Optionally normalize vertex blocks; record metadata and independent validation probes
+\end{algorithmic}
+\end{algorithm}
+\begin{algorithm}[H]
+\caption{Ordinary DUSt3R pair update}
+\begin{algorithmic}[1]
+\State Sample an original training minibatch of image pairs
+\For{each pair $a=(r,i)$ in its own scene $s$}
+\State Run original DUSt3R forward and compute original loss
+\State Check cache scene, reference version and vertex-ID convention; require $K>0$
+\State Fit scale on the full valid pair before selecting auxiliary residuals
+\State Compute duplicate counts from the selected valid slots across both views
+\State Average residuals by vertex, then gather one cached column block per occupied vertex
+\State If the selection is empty, set the auxiliary term to zero
+\State Otherwise compute $q=S_sM_ae_a$ and add $\lambda g_a q^\T q/K$ with the gate detached
+\EndFor
+\State Backpropagate the combined batch loss and update original parameters
+\end{algorithmic}
+\end{algorithm}
+At inference use ordinary image-only DUSt3R and its standard reconstruction/global alignment. No reference geometry, cache, lighting or known poses are supplied. Geometric augmentation must preserve or update pixel-to-vertex IDs and physical coordinate conventions. Photometric augmentation that does not change geometry is compatible. A permutation of residual coordinates can be handled by permuting selection indices; arbitrary resampling cannot be assumed compatible. Start with a matched fixed geometric crop policy where necessary and report this deviation from unconstrained augmentation. Cache metadata include geometry hash, IDs, units, camera masks, basis normalization, material, bounce depth, sampler seeds, derivative settings and software versions.
+
+\begin{proofbox}{Algorithm correctness: sparse cache application and backward pass}
+Let $\mathcal I_a$ be the selected valid slots, let $\pi(i)$ be the cached
+vertex ID of slot $i$, and let $c_v=\#\{i\in\mathcal I_a:\pi(i)=v\}$.
+Give each slot $i$ weight $1/c_{\pi(i)}$; this count is positive because
+the slot itself is counted. A vertex with no slots receives zero. For
+each cached row, exchanging the two finite sums gives
+\[
+ h_k^\T M_a e_a
+ =\sum_{v:c_v>0} (h_k)_v^\T
+      \frac{\sum_{\pi(i)=v} e_i}{c_v}
+ =\sum_{i\in\mathcal I_a} (h_k)_{\pi(i)}^\T e_i/c_{\pi(i)}.
+\]
+Use either grouping followed by one gather per vertex, or a gather per
+slot with inverse counts, not both divisions. Vertex IDs must index a
+single reference scene with each vertex block appearing once.
+\end{proofbox}
+
+\begin{proofbox}[blue!4]{Derivation: adjoints and the fixed-gate gradient}
+Offline, interchanging pixel and vertex summations gives
+$\langle W^{1/2}\xi,J^{\rm fv}\delta v\rangle
+=\langle (J^{\rm fv})^\T W^{1/2}\xi,\delta v\rangle$.
+Expanding the squared probe response and using the conditional second
+moment $\E[\xi_i\xi_j\mid\text{camera, light}]=\mathbf1_{i=j}$ leaves the
+squared weighted pixel norm; Lean checks this finite expectation identity.
+Online, write $T=S_sM_a$, $q=Te_a$ and $r=T\delta e$. Then the exact
+increment of the weighted cached loss at $e_a+t\delta e$ is
+$2\lambda g_a t\,q^\T r/K+\lambda g_a t^2\norm{r}^2/K$.
+The linear term gives the residual gradient $2\lambda g_aT^\T q/K$.
+Equivalently, slot $i$ receives $(2\lambda g_a/K)
+\sum_k q_k(h_k)_{\pi(i)}/c_{\pi(i)}$. This is the backward pass for
+fixed cache, IDs and stop-gradient gate; the pointmap parameters still
+require the scale-normalization Jacobian. The Lean checks cover these
+finite scalar identities (applied componentwise to vector blocks),
+not production renderer code, floating-point roundoff, or Adam updates.
+\end{proofbox}
+\section{Computational feasibility}
+A scene cache with $N_s$ reference vertices stores $3KN_s$ scalars. With FP16 storage this is $6KN_s$ bytes, e.g. $9.6$ MB for $K=16,N_s=100000$, excluding indexing and metadata. A pair with $n$ distinct supervised vertices uses only $3Kn$ coefficients and $O(Kn)$ online operations; duplicate associations are aggregated. Scene caches can be reused across ordinary pairs. Offline cost remains substantial: $K L_{\rm rep}$ VJP estimates per scene, with ray count, bounce depth and illumination sampling affecting each estimate. SH shared path traversal is optional. Do not precompute the entire dataset before demonstrating utility. If $C_{\rm off}$ is preprocessing cost, $C_{\rm online}$ added training cost per reuse, and $C_{\rm PT}$ the comparable online-render cost, distillation amortizes only when $C_{\rm off}+T C_{\rm online}<TC_{\rm PT}$. It must also justify cost relative to simpler geometric supervision, not just online rendering. Report cache bandwidth, storage, GPU-hours and actual throughput.
+\section{Experimental programme and decision gates}
+\subsection{Gate 0: reference support and derivative correctness}
+Use a small set of accurately registered scenes (including open and enclosed geometries, concavities and interacting surfaces). Check depth/vertex association coverage, duplicate surfaces, ray visibility and material/energy conventions. Validate analytic frozen derivatives and Monte Carlo convergence before any training. Test controlled coherent and high-frequency perturbations, not only isolated vertex noise. Compare direct-only and multi-bounce transport at equal sample budget and sufficient convergence; the difference of their Gauss--Newton matrices is not necessarily PSD because direct and indirect derivatives can interfere.
+\subsection{Gate 1: illumination and local fidelity}
+Compare random directional lights and complete SH bands at matched total probe budget, camera support and calibrated auxiliary scale. Use a single directional light as a diagnostic of arbitrary-axis sensitivity. Compare multiple seeds; test raw and optionally block-normalized variants. For each vertex report trace and regularized condition number $\kappa_i=(\lambda_{\max}(H_{ii})+\epsilon h_0)/(\lambda_{\min}(H_{ii})+\epsilon h_0)$, excluding or separately counting insensitive blocks. Inspect nonlocal coupling using $\norm{H-D}_F^2/\norm{H}_F^2$ when the denominator is nonzero. Off-diagonal magnitude is not proof of useful indirect coupling. Use matrix-vector products on probes when dense matrices are infeasible.
+
+Test joint rotation of scene and cameras, comparing $H_R$ to $U_R H U_R^\T$ via normalized Frobenius error or random quadratic probes. Rotate all relevant parameters consistently and distinguish exact population invariance from finite-cache noise. Evaluate perturbations of equal positional magnitude across different directions, coherent surface changes and local distortions. A low condition number alone is not the objective; assess meaningful geometric sensitivity.
+
+For actual pretrained residuals, evaluate frozen and unrestricted nonlinear discrepancies and their local linear predictions. For $\Delta r=r(v^*+M_ae)-r(v^*)$, report $\norm{\Delta r-J^{\rm fv}M_ae}/(\norm{\Delta r}+\epsilon_r)$ and gradient alignment where gradients can be reliably obtained (otherwise compare directional derivatives). Use consistent weights and multiple samples. Establish thresholds before scaling, including sensitivity to sample density and gate coverage. If the metric is mostly noise, negligible, or invalid on typical residuals, stop or simplify rather than tune the network around it.
+\subsection{Gate 2: matched fine-tuning}
+\begin{table}[H]\centering\small
+\begin{tabularx}{\textwidth}{p{.12\textwidth}X}\toprule
+ID & Objective / purpose\\\midrule
+B0 & Frozen pretrained DUSt3R.\\
+B1 & Original loss, matched ordinary pair fine-tuning.\\
+B2 & B1 plus depth-gradient and normal supervision.\\
+B3 & B1 plus matched nonlocal geometric graph or $\norm{M_ae}^2$ control.\\
+B4 & B1 plus random PSD rank-$K$ metric with matched trace and support.\\
+B5 & B1 plus cached depth/normal image Jacobian; image formation without light transport.\\
+B6 & B1 plus direct-only fixed-visibility transport.\\
+B7 & B1 plus global fixed-visibility transport (selected illumination mode).\\
+B8 & B1 plus block-diagonal transport control, to isolate cross-vertex coupling.\\
+B9 & B2 plus global transport, testing complementarity to local supervision.\\\bottomrule
+\end{tabularx}\caption{Candidate controls; prioritize B1, B2, B3, B6 and B7 before expanding.}\end{table}
+Use the same pair sampling, data splits, augmentation, training exposure and comparable auxiliary gradient scales. For B6 and B7 use the same lighting specification and compare with matched derivative quality. Test alternative illumination modes only after Gate 1; block normalization is an orthogonal ablation rather than an additional loss. Hold probe count fixed when comparing lighting and vary it separately if needed. A small nonlinear rendering or direct residual-optimization experiment is optional if local fidelity remains ambiguous. Main contrasts: B7--B1 for improvement, B7--B6 for indirect transport, B7--B3/B8 for nonlocal physical coupling and B9--B2 for complementarity. Do not claim causal attribution from unmatched experiments.
+
+Evaluate held-out scene reconstruction accuracy/completeness, pointmap error, depth error, normals and downstream camera/global alignment where relevant. Specify scale and alignment protocols. Use scene-disjoint splits and repeated seeds with scene-level uncertainty. Rendering similarity is secondary. Report performance by geometry coverage and scene type, training throughput, total preprocessing and storage, and unchanged inference cost. A positive result should beat meaningful cheaper controls and matched fine-tuning, not merely the frozen model.
+\section{Decision summary and limitations}
+\begin{tabularx}{\textwidth}{p{.25\textwidth}XX}\toprule
+Decision & Reason & Limitation\\\midrule
+Full reference context; current pair gradients & Preserve DUSt3R training; allow off-camera bounces & Incomplete reference geometry and sparse deformation artifacts\\
+Direct indexed samples & Avoid interpolation and multi-edge mapping & Requires trustworthy vertex association; sampling is a restricted objective\\
+Fixed visibility & Isolate smooth transport differentiation & Miss silhouette, shadow and secondary visibility changes\\
+Random directional lights & Simple rotationally invariant population law & Finite sampling and angular variance\\
+Complete SH bands & Controlled angular marginalization & Bandwidth choice and signed-probe implementation\\
+Optional block normalization & Control excessive local sensitivity & Noise amplification and altered physical weighting\\
+Late activation & Improve local approximation validity & May favor easy samples; no formal guarantee\\
+Scene cache & No online rendering or architecture change & Offline cost and finite rank\\\bottomrule
+\end{tabularx}
+
+The recommended order is random directional pilot, followed by SH if angular sensitivity or finite-cache bias warrants it; add block normalization only if raw anisotropy diagnostics justify it. This order is provisional, not a claim that one mode is superior. The primary hypothesis remains the value of indirect image-space light transport for geometry learning. Fixed-visibility sensitivity may be too weak or too inaccurate; reference reconstruction may be prohibitively incomplete; simple geometric controls may match the benefit. These are explicit stop conditions. The original visibility-aware research direction may be revisited only if smooth transport demonstrates value and omitted boundaries prove important.
+
+\clearpage
+\appendix
+\section{When the transport loss improves on DUSt3R}\label{sec:proof}
+
+\paragraph{Baseline and scope.}
+In \cite[Sec.~3.2, Eqs.~(2)--(4)]{wang2024dust3r}, the baseline training loss is the confidence-weighted sum of \emph{unsquared} Euclidean distances between normalized pointmaps, with the $-\alpha\log C$ confidence term. Let $B(\theta)$ be that unchanged objective, aggregated over the chosen training pairs. Before any scale floors activate, \cref{eq:residual} is the same normalized residual multiplied by $z(y_a)$ and rotated to world coordinates. It is this displacement in reference units, not the dimensionless baseline error, that enters the cache. Neither $B$ nor the auxiliary loss is the inference-time global-alignment objective of \cite[Sec.~3.4]{wang2024dust3r}.
+
+\begin{proofbox}{Preconditions 1: A well-defined cached measurement}
+Use a nonempty valid pair, nonzero finite pair scales, consistent units and camera convention, fixed validated vertex associations and a finite cache with $K>0$. Let $q_a(\theta)=\norm{S_sM_ae_a(\theta)}^2/K$. If a pair has no supported samples, its contribution is zero; do not divide by a zero count. Let $Q(\theta)$ aggregate the $q_a(\theta)$ over the fixed pair population, with fixed nonnegative gates absorbed into the weights. Take $\lambda>0$ for the comparison. The output $E(\theta)$ is a separately specified scalar error with smaller values better, not the joint training objective.
+\end{proofbox}
+
+\begin{proofbox}{Theorem 1: Nonnegativity and the cache nullspace}
+For any residual $e$, $q_a(e)\ge 0$ and $q_a(e)=0$ if and only if $S_sM_ae=0$. Thus the auxiliary distinguishes residuals only through the measured row responses. For fixed $S_s$ and $M_a$ the rank is at most $\min\{K,\operatorname{rank}(M_a)\}$.
+\end{proofbox}
+
+\begin{proofbox}{Proof of Theorem 1}
+Each term of $Kq_a$ is a square, and the sum of nonnegative squares is zero exactly when every response is zero. Division by $K>0$ preserves this characterization. For the rank bound use the product $S_sM_a$, which has $K$ rows, and the fact that a matrix and its Gram matrix have the same nullspace and rank.
+\end{proofbox}
+
+\begin{proofbox}{Assumptions 2: Matched comparison, optimization gaps and calibration}
+On the same feasible model class, let $b$ be the baseline trained using $B$, $t$ the transport-trained candidate, and $c$ any feasible comparison candidate. Put $F=B+\lambda Q$. For nonnegative optimization allowances $\delta_B,\delta_T$ and calibration allowance $\varepsilon$, require
+\begin{align*}
+ B(b)&\le B(t)+\delta_B, & F(t)&\le F(c)+\delta_T,\\
+ Q(b)&\le E(b)+\varepsilon, & E(t)&\le Q(t)+\varepsilon .
+\end{align*}
+Exact minimizers give zero optimization allowances. The two calibration inequalities follow, for example, from $|E-Q|\le\varepsilon$ on the feasible set, in matched units and aggregation. An unbiased sketch at a fixed residual does not imply calibration at models optimized against that sketch.
+\end{proofbox}
+
+\begin{proofbox}{Theorem 2: Strict target improvement when the cache reduction pays for the tradeoff}
+Under Assumptions 2 and $\lambda>0$, the certified gain is
+\begin{align*}
+ \lambda[E(b)-E(t)]\ \ge\
+ &\lambda[Q(b)-Q(c)-2\varepsilon]\\
+ &-[B(c)-B(b)+\delta_B+\delta_T] .
+\end{align*}
+If the right-hand side is positive, then $E(t)<E(b)$. In particular for exact minimizers with $E=Q$, $Q(t)\le Q(b)$ (use $c=b$), but $B(t)\ge B(b)$. Strict improvement is then possible if a feasible $c$ reduces $Q$ enough to offset its increase in $B$, for instance if it ties in $B$ and has strictly smaller $Q$.
+\end{proofbox}
+
+\begin{proofbox}{Proof of Theorem 2}
+The optimization inequalities give
+\[
+ \lambda[Q(t)-Q(c)]\le B(c)-B(b)+\delta_B+\delta_T .
+\]
+The calibration inequalities give $E(b)-E(t)\ge Q(b)-Q(t)-2\varepsilon$. Multiply by $\lambda>0$ and combine. The baseline optimality inequality gives the stated ordering of $B$ in the exact case.
+\end{proofbox}
+
+\paragraph{How to substantiate calibration.}
+For a fixed residual and pipeline, take $E$ to be squared weighted radiance discrepancy in an independent set of measurements with the same population law. In the measurement-space norm (including the ensemble weights), if $d$ denotes the nonlinear image change and $f=J^{\rm fv}M_ae$, then
+\[
+ \big|\norm{d}^2-\norm{f}^2\big|
+ \le \norm{d-f}\big(2\norm{f}+\norm{d-f}\big).
+\]
+For the smooth surrogate the remainder bound $\norm{d-f}\le C\norm{M_ae}^2$, with bounded derivative and integrable constants, gives an absolute third-order error locally. For unrestricted rendering, omitted boundary terms can be first order and spoil that conclusion. Add an independent bound for cache-versus-population error, including estimator noise, block transforms and quantization where used. When the target is a depth, pose or reconstruction score rather than radiance, this argument does not provide calibration; that link needs separate evidence. Do not choose the witness or tune the method on the final test set.
+
+\begin{proofbox}{Assumptions 3: A local gradient comparison without exact optimization}
+Start both updates at the same parameter vector with the same batch, stepsize $\eta>0$ and baseline gradient $u=\nabla B$. Let $v$ be the gradient of the cached term with the gate held fixed at that iterate. Compare the plain gradient steps with increments $d_B=-\eta u$ and $d_T=-\eta(u+\lambda v)$. For the differentiable target at the starting iterate put $A=\langle\nabla E,u\rangle$ and $C=\langle\nabla E,v\rangle$. Require a lower Taylor bound $E_B\ge E_0-\eta A-r_B$ and an upper bound $E_T\le E_0-\eta(A+\lambda C)+r_T$ for nonnegative remainders $r_B,r_T$.
+\end{proofbox}
+
+\begin{proofbox}{Theorem 3: A sufficient one-step condition}
+If $\eta\lambda C>r_B+r_T$, then the transport step strictly improves the target relative to the baseline step. For an $L$-Lipschitz target gradient on both step segments one may take $r_B=L\norm{d_B}^2/2$ and $r_T=L\norm{d_T}^2/2$. Thus positive target-gradient alignment with the extra direction suffices for a small enough positive step with fixed $\lambda>0$ and finite $L$.
+\end{proofbox}
+
+\begin{proofbox}{Proof of Theorem 3}
+Subtract the upper bound for $E_T$ from the lower bound for $E_B$ to get $E_B-E_T\ge\eta\lambda C-r_B-r_T>0$. With a Lipschitz gradient, integrating the gradient along each step bounds the absolute Taylor remainder by $L\norm{d}^2/2$, since $\norm{\nabla E(\theta+sd)-\nabla E(\theta)}\le Ls\norm{d}$ for $0\le s\le1$.
+\end{proofbox}
+
+\paragraph{What Lean checks.}
+The file \texttt{lean-proof/PathTransport.lean} checks the cache sign and zero characterization, the exact tradeoff, the quantitative and strict target-gain bounds and the one-step inequality from the stated remainder bounds. These are ordered-ring/field arguments; the renderer, Taylor hypotheses, rank observation and optimizer behavior are not formalized. The file also checks finite rational examples exhibiting strict gain, benchmark deterioration without calibration, an invisible nonzero residual, and cancellation of direct by indirect sensitivity. For the first two examples, let two feasible models have $(B,Q)=(0,4)$ and $(1,0)$ with $\lambda=1$. The objectives choose different models. Choosing $E=Q$ gives improvement; choosing $E=B$ gives deterioration.
+
+\subsection{Proof audit: errors, limits and edge cases}
+\begin{itemize}
+\item \textbf{Rendering scope.} Path-space differentiation separates interior and boundary contributions \cite[Sec.~5]{zhang2020pathspace}. Reparameterization \cite{loubet2019} and implicit-surface boundary sampling \cite{zhou2024implicit} address discontinuities using different estimators and geometry assumptions. They do not justify dropping those contributions, nor do they imply any improvement to DUSt3R. A fixed-visibility cache uses the derivative of the frozen surrogate only. Tiny displacement does not guarantee tiny normal change, or that primary, shadow or indirect path support is stable.
+\item \textbf{Illumination bookkeeping.} Earlier mode labels conflated constant illumination and random directions. Modes I--III are measurements; Mode IV transforms a metric. The complete-band argument uses the illumination \emph{second moment}. For the directional mean via Parseval, the unweighted SH sum must be multiplied by $1/(4\pi)$ in the stated solid-angle convention; retaining $\beta_q=1/Q$ without compensating rescaling does not give that limit.
+\item \textbf{Blind or misleading directions.} Unsampled vertices, cancelling duplicate associations, dark regions, scale gauge and finite-rank sketches can erase useful directions. An all-zero cache, a zero gate or $\lambda=0$ supplies no auxiliary signal. Off-diagonal coupling is not proof of useful indirect transport. Since $J_{\rm full}=J_{\rm direct}+J_{\rm indirect}$, a response of $1$ and $-1$ gives a full squared response of $0$, below the direct squared response of $1$.
+\item \textbf{Numerical and sampling failure.} Empty masks, zero prediction or reference scales, zero-norm points in the scale derivative, floors, degenerate triangles, grazing hits and cosine kinks invalidate the relevant unclamped formulas or smoothness assumptions. Document the implemented masking or regularization; the gauge/gradient derivation need not hold at a floor. The same frozen sketch may be overfit; averaging unbiased derivative replicates reduces, but does not remove, the squared-probe bias. Block normalization of a noisy sketch is nonlinear and need not preserve population calibration.
+\item \textbf{Optimization is not guaranteed.} Learned confidence cannot be treated as fixed or bounded above solely from the paper's parameterization. For an exactly matched pixel, the term $-\alpha\log C$ is unbounded below if its confidence can grow independently. This is one reason not to assume the global minimum exists. A parameter-dependent stop-gradient gate supplies a local update rule, not in general the gradient of $F=B+\lambda Q$ with the gate recomputed at each model. Apply Theorem 2 only to a fixed scalar objective satisfying its inequalities; use Theorem 3 for a matched local step. Neither comparison covers Adam's dynamics or a nonsmooth benchmark without additional assumptions.
+\end{itemize}
+
+\paragraph{Gazebo interpretation.}
+\texttt{evaluation/configs/gazebo\_512\_dpt\_full.json} is a stock 512-DPT inference configuration, not a transport training setup. It evaluates three-view test sequences at $512\times384$ with multiview depth, relative pose, depth-derived reconstruction with camera alignment, and runtime. Use the unchanged stock checkpoint as B0, and compare B1 and B7 checkpoints trained from the same initialization under matched training. Keep test scene exclusions, sampling seed, view count, resolution, alignment and inference iterations fixed. Estimate paired scene-level differences in each declared metric; no theorem above proves that any of these test metrics or runtime improves. The configuration and baseline inference are unchanged.
+
+\clearpage
+\section{Which lighting and materials improve reconstruction?}\label{sec:lighting-gain}
+
+\begin{proofbox}[green!7]{Assumptions 4: Local reconstruction mode, matched training and cache}
+Fix a gauge and a single locally feasible model coordinate $t$ with the original DUSt3R fit at $t=0$. With constants omitted, assume its unchanged objective is represented locally by $B(t)=bt^2$, $b>0$. The target is squared 3D reconstruction error on fixed correspondences, $E(t)=E_*+a(t-d)^2$, $a>0$. Assume the relevant candidates stay in the neighborhood where this model is valid. Here $d$ measures a baseline reconstruction error that can still be corrected; it is not a scale or rigid-gauge direction. These are assumptions about the restriction to this mode, not a claim that DUSt3R trains by squared regression.
+
+Use a fixed active gate $g$ with $w=\lambda g>0$. For each cache row let its response on this trajectory be $s_k(t-d)+n_k$, where $s_k$ is transport sensitivity to the mode and $n_k$ is its response to residual nuisance geometry at the reconstruction optimum. Put
+\[
+ A=\frac1K\sum_k s_k^2,\qquad G=\frac1K\sum_k s_kn_k .
+\]
+Use exact row responses for the stipulated surrogate, or include cache noise and mismatch in these coefficients and validate the resulting moments. Require $K>0$.
+\end{proofbox}
+
+For example, for an affine reconstruction trajectory with residual
+$e(t)=r+(t-d)z$ and $r^\T W_{\rm 3D}z=0$ in fixed 3D error weights,
+expanding $\norm{W_{\rm 3D}^{1/2}e(t)}^2$ gives $a=z^\T W_{\rm 3D}z$
+and $E_*=\norm{W_{\rm 3D}^{1/2}r}^2$. The same expansion of the lifted
+cache gives $s_k=h_k^\T M_a z$ and $n_k=h_k^\T M_a r$; 3D orthogonality
+does not force $G=0$. A sufficient special case is $M_a r=0$ while the
+cache sees $M_a z$. More generally, even a population cross term of zero
+does not imply $\E[G\mid A]=0$ for finite caches.
+
+\begin{proofbox}{Theorem 4: Reconstruction risk and activation threshold}
+The ungated cache loss has the form $Q(t)=A(t-d)^2+2G(t-d)+C_0$ and the minimizer of $B+wQ$ is
+\[
+ t_w=\frac{w(Ad-G)}{b+wA},\qquad t_w-d=-\frac{bd+wG}{b+wA}.
+\]
+For a random cache, write $m=\E[G\mid A]$ and $\sigma^2=\operatorname{Var}(G\mid A)$, assuming finite second moments. Then
+\[
+ \E[E(t_w)-E_*\mid A]=
+ a\,\frac{(bd+wm)^2+w^2\sigma^2}{(b+wA)^2}.
+\]
+It is below the original risk $ad^2$ exactly when the numerator without $a$ is below $d^2(b+wA)^2$. In the centered case $m=0$, this is equivalent to
+\[
+ w\sigma^2 < d^2(2bA+w A^2).
+\]
+In particular, if $G=0$, no cache worsens the error and every cache with $A>0$ strictly improves it when $d\ne0$. When $w=0$ the method reproduces the baseline in this model.
+\end{proofbox}
+
+\begin{proofbox}[blue!4]{Proof of Theorem 4}
+Expand the row squares, with $C_0=\sum_k n_k^2/K$. The coefficient of $t^2$ in the joint loss is $b+wA>0$. Equating the derivative to zero, or completing the square, gives $t_w$. In $(bd+wG)^2$ substitute $G=m+(G-m)$; the centered cross term vanishes after conditioning on $A$. Subtract this expected numerator from $d^2(b+wA)^2$ to obtain the threshold. Because the denominator is fixed given $A$, the conditional mean of the fit is $w(Ad-m)/(b+wA)$ and its conditional variance is $w^2\sigma^2/(b+wA)^2$.
+\end{proofbox}
+
+\paragraph{Deviation and a gate that tests the hypothesis.}
+For $\delta\in(0,1)$, with conditional probability at least $1-\delta$,
+\[
+ \left|t_w-d+\frac{bd+wm}{b+wA}\right|
+ \le \frac{w\sigma}{(b+wA)\sqrt{\delta}}.
+\]
+For $\sigma>0$ this is Chebyshev's inequality, obtained by applying Markov's inequality to the squared centered coordinate; for $\sigma=0$ the left side vanishes almost surely. For $m=0$ and $A>0$, if $\sigma^2>d^2A^2$, the exact expected-risk condition requires
+$0<w<2bd^2A/(\sigma^2-d^2A^2)$; otherwise every $w>0$ satisfies it for $d\ne0$. Thus a larger gate or brighter cache is not in general safer. Use independent calibration scenes to estimate or bound $A,m,\sigma$ and the range where the local fit holds; activate only where a positive risk margin survives those bounds. This is a sufficient regime for a fixed gate chosen before fitting, not a theorem for a dynamically recomputed stop-gradient gate.
+
+If the actual joint objective differs from this local quadratic by at most $\eta_F$ on the feasible interval and its fitted point $\widehat t$ is within $\Delta_F$ of optimal there, then
+\[
+ |\widehat t-t_w|\le\sqrt{\frac{2\eta_F+\Delta_F}{b+wA}}
+ \quad (t_w\ \text{in the interval}).
+\]
+Indeed, compare both functions at $\widehat t$ and $t_w$; the model's objective gap is exactly $(b+wA)(\widehat t-t_w)^2$. The triangle inequality bounds $E(\widehat t)-E_*$ by $a$ times the square of $|t_w-d|$ plus this deviation \emph{inside the square}; if the reconstruction-error curve itself has a uniform approximation error, account for that at both fitted and baseline points. This is how the idealized gain can survive approximate optimization and local modeling.
+
+An explicit finite-cache case: conditional on all $s_k$, suppose the $n_k$
+are centered and uncorrelated with each other, with variances at most
+$\tau^2$. Then $\E[G\mid A]=0$ and
+$\operatorname{Var}(G\mid A)\le\tau^2A/K$, because conditioned on the
+slopes the variance of $\sum_k s_kn_k/K$ is at most
+$\tau^2\sum_k s_k^2/K^2$. The slope vector fixes $A$ and the conditional
+mean is zero, so conditioning on $A$ preserves the bound. For $A>0$ and
+$d\ne0$, $K>w\tau^2/(2bd^2)$ is sufficient for strict improvement by
+Theorem 4. It is not valid for correlated or systematically biased
+nuisance responses; merely flipping the sign of a whole probe flips
+both $s_k$ and $n_k$ and does not center their product.
+
+\begin{proofbox}[green!7]{Assumptions 5: Lighting comparison on a diffuse normal-sensitive mode}
+Use a single unoccluded, fixed image sample of a Lambertian patch, no emission or indirect response, and scalar linear radiance with unit weight. The fixed material has $0<\rho<1$ and the mode moves the unit normal to first order by $u(t-d)$ with $u\perp n$ and $u\ne0$. The depth/shape error must actually induce this normal change after lifting and gauge fixing. Assume $G=0$, the other hypotheses of Theorem 4, and $d\ne0$. These conditions hold the reconstruction proxy, gate and model family fixed across lighting comparisons.
+\end{proofbox}
+
+\begin{proofbox}{Theorem 5: A light distribution that gives a strict reconstruction gain}
+Under Assumptions 5, constant environment illumination has $A=0$ and yields no gain. A fixed direction $\omega$ yields strict gain exactly when it is front-facing ($n^\T\omega>0$) and $\omega^\T u\ne0$, away from the cosine kink. For $K$ independent uniform directional lights of strength $E_0>0$,
+\[
+ C=\left(\frac{\rho E_0}{\pi}\right)^2\norm{u}^2,\qquad
+ \mu=\E A=\frac C6,\quad
+ \operatorname{Var}(A)=\frac{13 C^2}{180K},\quad
+ \Pr(A=0)=2^{-K}.
+\]
+Every draw is nonworsening, with strict gain of probability $1-2^{-K}$. Full degree-one SH accumulation with equal positive weights $\beta_1$ gives deterministic $A_{\rm SH}=\beta_1(\rho/\pi)^2(\pi/3)\norm{u}^2>0$, hence strict gain. Degree zero alone gives no gain.
+\end{proofbox}
+
+\begin{proofbox}[blue!4]{Proof of Theorem 5: Constant and directional light}
+A constant environment gives $\int_{n^\T\omega>0}(n^\T\omega)\dd\omega=\pi$, by integrating $\cos\theta\sin\theta$ over polar angle and azimuth. Hence outgoing direct radiance is constant in $n$. For one directional emitter write $U=\omega^\T u/\norm{u}$ and $X=\mathbf1_{n^\T\omega>0}U^2$. The antipodal map exchanges the front and back hemispheres and preserves $U^{2j}$; the intervening equator has zero area. Height coordinates along $u/\norm{u}$ have area element $\dd z\,\dd\phi$, so $\E U^{2j}=\frac12\int_{-1}^1 z^{2j}\dd z=1/(2j+1)$. Thus $\E X=1/6$, $\E X^2=1/10$, and $\operatorname{Var}(X)=1/10-1/36=13/180$.
+
+For $A=C\sum_{k=1}^K X_k/K$, linearity gives $\E A=C/6$. Independence kills the off-diagonal covariance terms, giving $\operatorname{Var}(A)=13C^2/(180K)$. Since $C>0$ and $X_k\ge0$, $A=0$ exactly when all $X_k=0$. Each has zero mass $1/2$ on the back hemisphere plus zero additional mass on the great circle $U=0$, so independence gives $2^{-K}$. Under Assumptions 5 the strict-gain event is exactly $A>0$ by Theorem 4. These probabilities are over the light draws, not the scenes or training seeds.
+\end{proofbox}
+
+\begin{proofbox}[blue!4]{Proof of Theorem 5: Complete degree-one harmonic probes}
+Take $Y_i(\omega)=\sqrt{3/(4\pi)}\,\omega_i$ for the three real degree-one modes. In the hemisphere integral for the derivative, $\int_{n^\T\omega>0}\omega\omega^\T\dd\omega=(2\pi/3)I$ by antipodal symmetry and rotational invariance. The response to mode $i$ is therefore $(\rho/\pi)\sqrt{\pi/3}\,u_i$. Sum its square with weight $\beta_1$ over all three coordinates; the degree-zero contribution is zero by the constant-light proof. These are signed basis probes, not individual physical light sources.
+\end{proofbox}
+
+\begin{proofbox}{Theorem 6: Expected error and comparison at matched modal sensitivity}
+Define $f(x)=(b/(b+wx))^2$ for $x\ge0$. In the leakage-free model the expected excess reconstruction error is $ad^2\E f(A)$ versus $ad^2$ originally. For random directions,
+\[
+ ad^2 f(\mu)\ \le\ \E[E(t_w)-E_*]\
+ \le\ ad^2\min\!\left\{1,\ f(\mu)+3(w/b)^2\frac{13C^2}{180K}\right\}.
+\]
+With probability at least $1-\delta$, the excess error differs from $ad^2 f(\mu)$ by at most
+\[
+ ad^2\frac{2w}{b}\sqrt{\frac{13C^2}{180K\delta}},
+\]
+Exact SH basis accumulation scaled to $A_{\rm SH}=\mu$ beats finite-$K$ random directions in expected error under Assumptions 5. Matching this scalar sensitivity is not the same as matching physical energy or compute.
+\end{proofbox}
+
+\begin{proofbox}[blue!4]{Proof of Theorem 6}
+By Theorem 4 with $G=0$, the excess error is $ad^2 f(A)$. Put $x=1+(w/b)A$ and $m_0=1+(w/b)\mu$; both are at least one. Clearing denominators gives the exact tangent gap
+\[
+ x^{-2}-m_0^{-2}+2(x-m_0)m_0^{-3}
+   =(x-m_0)^2\left(\frac{2}{xm_0^3}+\frac{1}{x^2 m_0^2}\right).
+\]
+The factor in parentheses lies in $(0,3]$. Averaging kills the linear term and gives the variance correction; also $f(A)\le1$. For the deviation, factor $x^{-2}-m_0^{-2}=(m_0-x)(1/(xm_0^2)+1/(x^2m_0))$ and apply Chebyshev to $A$. The upper Lipschitz factor is $2$ in $x$. The lower expected bound is strict since $\operatorname{Var}(A)>0$ for finite $K$ here. Equating the sensitivities in Theorem 5 gives $\beta_1=E_0^2/(2\pi)$. Under the Parseval angular-mean weight $E_0^2/(4\pi)$ instead, the degree-one band captures half the directional modal energy, so that ranking does not follow.
+\end{proofbox}
+
+\paragraph{What changes with visibility, material and bounce depth?}
+With an arbitrary directional law $\nu$ and fixed binary visibility $V$, the direct normal-mode curvature is
+\[
+ A_{\nu}=(\rho E_0/\pi)^2
+ \int V(\omega)\mathbf1_{n^\T\omega>0}(\omega^\T u)^2\,\dd\nu(\omega).
+\]
+This follows by squaring the direct differential and using $V^2=V$. The exact condition for $A_\nu>0$ is positive probability of a visible, front-facing, nonperpendicular direction. If the law has density at least $p_0>0$ relative to the uniform probability law on a visible front-facing set where $|\omega^\T u|\ge c>0$, its contribution is bounded below by $(\rho E_0/\pi)^2p_0c^2$ times that set's uniform probability. A fixed shadow can therefore destroy the uniform-law guarantee; the same constant environment can become informative when visibility makes hemispherical integration asymmetric. Black diffuse material ($\rho=0$), a pure normal-preserving deformation of the ideal patch, or a perpendicular fixed light provides no direct signal in this model. Increasing a positive diffuse albedo increases this ideal direct $A$ quadratically, but material changes can also alter $G$, derivative noise and visibility. The Lambertian formula does not carry over to glossy, spatially varying, or unknown materials without recomputing derivatives.
+
+On the whole two-dimensional normal tangent plane, the Gram is positive
+definite precisely when no nonzero tangent direction is perpendicular
+almost surely to the projected visible front-facing directions. This is
+the preceding nonnegative-integral criterion applied to every tangent
+vector; for example, two nonparallel front-facing visible projections
+with positive mass suffice. A single fixed light has rank at most one
+there, regardless of its strength. This statement concerns observability,
+not simultaneous error reduction in a coupled multivariate fit.
+
+For full transport, the reverse triangle inequality in the weighted measurement norm gives
+$\sqrt{A_{\rm full}}\ge\max\{0,\sqrt{A_{\rm direct}}-\norm{J_{\rm indirect}u_v}_{W}\}$,
+where $u_v$ is the lifted vertex-space mode (not the normal tangent $u$) and the norm includes the light/camera law. This uses $J_{\rm full}u_v=J_{\rm direct}u_v+J_{\rm indirect}u_v$. If the indirect norm is strictly smaller than the direct norm, the mode remains observable; that fact alone does not control $G$. If the two responses cancel, $A_{\rm full}=0$.
+
+\begin{proofbox}{Corollary: A sufficient material regime for finite-bounce transport}
+Assume homogeneous Lambertian albedo $\rho$, no emission from the surfaces, fixed geometry/support conventions, a finite number $L$ of scattering events, and albedo-independent measurement weights. Let $f_j$ be the weighted mode response of paths with exactly $j$ scattering events with the scalar albedo factors removed. Assume $D_1=\norm{f_1}>0$ and $T=\sum_{j=2}^L\norm{f_j}<\infty$ in the weighted ensemble norm. Then for $0<\rho<1$ with $\rho T<D_1$,
+\[
+ \sqrt{A_{\rm full}}\ge \rho(D_1-\rho T)>0 .
+\]
+Under Assumptions 4 with a leakage-free full metric and $d\ne0$, this configuration improves the local reconstruction target. For a population norm the conclusion is about the population metric; for a realized cache the response bound must hold in that cache's norm (or Theorem 4 must be used for its random coefficients).
+\end{proofbox}
+
+\begin{proofbox}[blue!4]{Proof of the material corollary}
+Each Lambertian event contributes one scalar factor $\rho$; it is held constant when differentiating the geometry. Hence the response is $\rho f_1+\sum_{j=2}^L\rho^j f_j$. For $\rho\le1$, the indirect norm is at most $\rho^2T$ by the triangle inequality. Subtract this from the direct norm $\rho D_1$ and apply Theorem 4. If $T=0$, the condition $\rho T<D_1$ holds for every positive albedo in the model.
+\end{proofbox}
+
+No configuration, including multibounce SH, is proven best for general DUSt3R or Gazebo scenes. Applying the comparison there needs supported reconstruction directions, independent estimates of leakage and validity, and matched training on scene-disjoint splits.
+
+\clearpage
+\section{Derivations of the transport equations}\label{sec:derivations}
+The following derives the operational identities used above. Inputs to the
+model (a pinhole camera, a Lambertian BRDF, a finite-bounce transport equation,
+the chosen sampling law, and the objective and gate definitions) are not
+theorems about an arbitrary renderer or dataset. The Lean file additionally
+checks one-sided difference-quotient convergence from an explicit quadratic
+remainder, the smooth product and fixed-cosine-branch expansions, the cubic
+squared-radiance error for finite weighted measurements, and the reciprocal
+and inverse-square tangent identities. These results use stated bounds on
+the frozen response; they do not certify those bounds for a renderer. The
+continuous spherical integrals, SH completeness, visibility support,
+and the underlying spherical probability law remain separate from the Lean
+proofs. The lighting-statistics section in Lean checks the finite
+conditional mean, variance, squared error and Chebyshev bound, the row
+moment constants given the spherical moments, and the independent sum's
+moment and zero-mass recurrences, including rescaling to the reported
+cache average.
+
+\subsection{Camera, gauge, lift and restricted sampling}
+\begin{proofbox}[blue!4]{Derivation: Backprojection, residual and auxiliary gradient}
+For a calibrated pinhole camera $\tilde u\propto K_ix^c$. With the ray normalized to third coordinate one, axial depth sets $x^c=D_i(u)K_i^{-1}\tilde u$ (standard intrinsics last row $(0,0,1)$ and $\tilde u_3=1$). For ray-length depth use the Euclidean unit ray instead. The forward rigid transform is $R_ix^c+t_i$; its inverse is $R_i^\T(x^w-t_i)$ since $R_i^\T R_i=I$. Subtracting two world positions removes their common translation. Multiplying the normalized residual by $z(y_a)$ gives $s_ap_a-y_a$, explaining \cref{eq:residual}. For positive scale $c$, $z(cp)=cz(p)$ by homogeneity, so $e(cp)=e(p)$ when floors are inactive.
+
+On nonzero positive-weight point blocks, $\dd\norm{p_l}=p_l^\T\dd p_l/\norm{p_l}$, from differentiating its square. Take the weighted average to obtain $\nabla z$ and $(\nabla z)^\T p=z$. The reciprocal rule gives $\dd s=-s\dd z/z$, and the product rule gives $\dd e=U(s\,\dd p+p\,\dd s)$, yielding $J_{e,p}$ and $J_{e,p}p=0$. With $L=S_sM_a$ fixed, $\dd\norm{Le}^2=2(Le)^\T L\,\dd e$. Apply the chain rule for $\theta$ and multiply by $\lambda g_a/K$; differentiating the gate as an ordinary function would add a separate term.
+
+For the defined size gate, $\tau,p>0$ and $\epsilon_a\ge0$ imply $0<g_a\le1$; it decreases with $\epsilon_a$ because taking a positive power and adding one are order-preserving, while taking the positive reciprocal reverses the order. This proves attenuation, not correctness of the activation decision.
+\end{proofbox}
+
+In \cref{eq:lift}, selection is linear in $e_a$; a vertex receiving $m>0$
+selected residuals receives their sum divided by $m$ by definition, and
+the zero row of $M_a$ gives zero displacement elsewhere. Thus the reference
+is unchanged when $e_a=0$. For $n$ uniform sampled pixels out of $D$, the
+marginal inclusion probability is $n/D$ by symmetry, and a distinct pair
+has probability $n(n-1)/(D(D-1))$ for $D\ge2$: condition on the first pixel
+being included, then count the remaining $n-1$ slots. Across independently
+sampled views the probabilities multiply. Expanding a quadratic in the
+inclusion indicators gives marginal factors on diagonal products and joint
+factors off the diagonal. A single marginal inverse weight cannot restore
+both in general, even before accounting for sample-dependent duplicate
+averaging. Terms with zero joint inclusion cannot be recovered by such
+reweighting.
+
+\subsection{Image formation, smooth limit and probe averages}
+\begin{proofbox}[blue!4]{Derivation: Rendering discrepancy and Gauss--Newton metric}
+The rendering equation uses BRDF times incoming radiance times the projected solid-angle factor: irradiance d$E=L_i(n^\T\omega_i)_+\dd\omega_i$, with elastic scattering linear in $L_i$ and emitted radiance added. The Lambertian choice $f_r=\rho/\pi$ gives reflected fraction $\rho$ since the hemispheric cosine integral is $\pi$ (Theorem 5). A fixed finite bounce limit recursively applies a linear transport operator to the illumination, so each bounce term and their sum are linear in illumination for fixed scene/material. Fixed sensor weights then give \cref{eq:nonlinear} by taking the expected squared weighted norm of the image difference; this is a chosen discrepancy. Squaring the mean instead loses the nonnegative variance, by expanding around the mean.
+
+For the frozen surrogate, write the weighted image difference as $J_W\delta v+r$, where $J_W=W^{1/2}J^{\rm fv}$. Integrating a locally Lipschitz Jacobian along the segment gives $\norm{r}\le C\norm{\delta v}^2$. Expanding the square leaves the quadratic plus $2\langle J_W\delta v,r\rangle+\norm{r}^2$. With $\E\norm{J_W}_{\rm op}^2$ and $\E C^2$ finite, Cauchy--Schwarz makes the expected remainder $O(\norm{\delta v}^3)$ locally. Pull back by $\delta v=M_ae_a$ to obtain \cref{eq:metric}. If the squared surrogate is twice differentiable at the reference and differentiation commutes with averaging as needed, its Hessian there is $2H_s$: the term involving the second derivative of the image multiplies the zero image residual. Positive semidefiniteness and evenness follow directly from the squared norm.
+\end{proofbox}
+
+Integration under the frozen support in Section~\ref{sec:diff} is justified
+when the difference quotients converge pointwise almost everywhere and
+are bounded by an integrable dominator along the perturbations under
+consideration (dominated convergence). A bounded second moment of the
+Taylor remainder constant is a separate assumption for the squared error.
+A small moving-support example is $\int_0^1\mathbf1_{x<v}\dd x=v$ for $0<v<1$:
+the derivative is one, while freezing the indicator at the reference
+gives zero. In particular the error bound above does not prove
+first-order fidelity for unfrozen shadows or silhouettes.
+
+\begin{proofbox}[blue!4]{Derivation: Directional and harmonic populations}
+Uniform angular sampling has probability element $\dd\omega/(4\pi)$, so averaging the Gram matrix gives $H_{\rm dir}$ as written; the unobstructed tangent identity follows from the moment in Theorem 5. Linear superposition with $l=\sum_q a_qY_q$ defines $B_{jq}$ by integrating the directional kernel against $Y_q$. Differentiating the finite sum gives $J(a)=\sum_q a_qJ_{jq}$; exchanging projection and differentiation needs integrable bounds as above. Expanding $J(a)^\T W_jJ(a)$ leaves only the diagonal terms after averaging when $\E[a_q a_r]=\beta_q\mathbf1_{q=r}$, proving \cref{eq:sh}. Averaging the sampled basis Gram gives $\sum_{q:p_q>0}\beta_q J_{jq}^\T W_jJ_{jq}$, since $p_q$ cancels the inverse probability. This equals the full Gram if all nonzero weights have positive sampling support.
+
+For an orthogonal rotation $R$, the camera and scene are rotated together and the residual transforms by $U_R$. In a complete band the weighted response vector transforms orthogonally in its basis index, so its sum of squared norms is invariant. Thus the quadratic evaluated at $U_R\delta v$ equals the original at $\delta v$; equality for all $\delta v$ determines the symmetric matrix by polarization. For the other population laws, change variables $\omega\mapsto R\omega$ in the sphere integral. For Parseval, project each weighted response component onto the complete orthonormal SH basis. Pythagoras gives the finite coefficient sums; completeness gives convergence to the squared $L^2$ norm. Divide by $4\pi$ for a uniform directional probability average (and multiply by squared strength if it is not one).
+\end{proofbox}
+
+\begin{proofbox}[blue!4]{Derivation: Cached Gram, replicate bias and block normalization}
+Conditioning on the camera and light gives
+\[
+ \E[h_kh_k^\T\mid j,l]
+ =J^\T W^{1/2}\E[\xi_k\xi_k^\T]W^{1/2}J
+ =J^\T WJ .
+\]
+Hence linearity of expectation gives $\E[S_s^\T S_s/K]=H_s$ for correctly distributed exact rows; independence between rows is not needed for the mean. Multiplication by $M_a$ and contraction against a fixed residual gives \cref{eq:sketch}. With additive centered derivative noise $\eta$, expanding the squared response kills the mixed term and adds $\delta v^\T\operatorname{Cov}(\eta)\delta v$. Independent identically distributed replicate averages divide that covariance by the replicate count. An independent cross-product of two centered-noise responses has zero noise contribution in expectation but can be negative in one draw.
+
+Each diagonal block is PSD by restricting the full quadratic to one vertex. Diagonalize it orthogonally to evaluate \cref{eq:block}: on eigenvalue $h_0\nu$, left and right factors each multiply by $(\nu+\epsilon)^{-\alpha/2}$, giving $h_0\nu/(\nu+\epsilon)^\alpha$. The congruence preserves PSD since it evaluates the old quadratic on $C_\alpha x$, and each cross block is $C_iH_{ij}C_j$ by block multiplication. Spectral functions and the trace-based scale commute with joint orthogonal rotations. On the empirical sketch, $S_sC_\alpha$ realizes this congruence exactly; unbiased input does not imply unbiased nonlinear output.
+\end{proofbox}
+
+\subsection{Smooth differential formulas and computational identities}
+\begin{proofbox}[blue!4]{Derivation: Triangle normals, fixed hits and segment geometry}
+Put $e_1=b-a,e_2=d-a$ for the triangle in Section~\ref{sec:diff}. Bilinearity gives $\delta(e_1\times e_2)=\delta e_1\times e_2+e_1\times\delta e_2$. Differentiating normalization of a nonzero vector $N$ gives $\delta(N/\norm{N})=(I-nn^\T)\delta N/\norm{N}$ since $\delta\norm N=n^\T\delta N$. The same normalization rule gives $\delta\omega$ from $y-x$ and $\delta r=\omega^\T(\delta y-\delta x)$ for positive $r$.
+
+Differentiate the ray equation on its fixed triangle and move all three unknown coefficient variations to the left. This gives the columns $w,-e_1,-e_2$ and the stated right-hand side; the determinant is $w^\T(e_1\times e_2)$, so a degenerate triangle or grazing hit invalidates the solve. Differentiating the ray position gives $\delta x=\delta o+w\delta\tau+\tau\delta w$. For two vertices apply the product rule to $V a_xa_y r^{-2}$ with fixed $V$ and $\delta r^{-2}=-2r^{-3}\delta r$. Differentiating the two dot products gives the stated incidence-factor variations.
+\end{proofbox}
+
+\begin{proofbox}[blue!4]{Derivation: Emitters, continuation and adjoints}
+Away from a cosine kink, differentiation of $(n^\T l)_+$ multiplies the cosine differential by the active hemisphere indicator; fixed visibility is an additional multiplier. For a fixed point emitter, $\delta r=-l^\T\delta x$ and $\delta l=-(I-ll^\T)\delta x/r$. In $\delta[(n^\T l)r^{-2}]$ the changing direction contributes $( (n^\T l)l-n)^\T\delta x/r^3$ and the changing inverse square contributes $2(n^\T l)l^\T\delta x/r^3$, giving exactly the stated $3(n^\T l)l-n$. These expressions exclude $r=0$.
+
+For fixed environment directions, differentiate only the active cosine in the angular integral under domination. If the terminal direction moves, the chain rule adds $\nabla_{\mathbb S^2}l^\T\delta\omega$ (the directional change is tangential), together with any change-of-variables Jacobian; do not count an area-to-solid-angle Jacobian twice. A constant angular function has zero angular derivative. Apply the product rule to $F_b=\beta_bD_b$ and $\beta_{b+1}=\beta_bw_b$, and sum the finite path contributions to recover the stated recurrence. For a composition of linear differentials the transpose reverses their order, by $\langle y,ABx\rangle=\langle B^\T A^\T y,x\rangle$; this gives the VJP rule.
+\end{proofbox}
+
+\paragraph{Counts, conditioning diagnostics and amortization.}
+The cache has $K$ rows and $3N_s$ columns, so two bytes per coefficient
+gives $6KN_s$ bytes, or $9.6$ decimal MB in the stated example. Restricting
+to $n$ vertices requires $K$ dot products of length $3n$ (after gathering
+and averaging the selected residuals). Total amortized cost is one offline
+cost plus $T$ online uses, compared to $T$ render uses; break-even for
+$T>0$ with positive offline cost requires $C_{\rm PT}>C_{\rm online}$ and
+$T>C_{\rm off}/(C_{\rm PT}-C_{\rm online})$. All omitted indexing and
+deployment costs must be measured separately. Adding $\epsilon h_0I$ to a
+symmetric diagonal block shifts all its eigenvalues by $\epsilon h_0$,
+giving the stated regularized condition ratio. The off-block fraction is
+in $[0,1]$ when defined because the diagonal and off-diagonal blocks have
+disjoint support in the Frobenius sum of squares; neither statistic
+implies a decrease in reconstruction error.
+
+\begin{thebibliography}{9}
+\bibitem{wang2024dust3r} S. Wang, V. Leroy, Y. Cabon, B. Chidlovskii, and J. Revaud. \newblock DUSt3R: Geometric 3D Vision Made Easy. \newblock In \emph{Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR)}, 2024. \newblock \url{https://arxiv.org/abs/2312.14132}
+\bibitem{kajiya1986rendering} J. T. Kajiya. \newblock The Rendering Equation. \newblock In \emph{Proceedings of SIGGRAPH}, 1986, pp. 143--150. \newblock \url{https://doi.org/10.1145/15922.15902}
+\bibitem{loubet2019} G. Loubet, N. Holzschuch, and W. Jakob. \newblock Reparameterizing Discontinuous Integrands for Differentiable Rendering. \newblock \emph{ACM Transactions on Graphics}, 38(6), Article 228, 2019. \newblock \url{https://doi.org/10.1145/3355089.3356510}
+\bibitem{zhang2020pathspace} C. Zhang, B. Miller, K. Yan, I. Gkioulekas, and S. Zhao. \newblock Path-Space Differentiable Rendering. \newblock \emph{ACM Transactions on Graphics}, 39(4), Article 143, 2020. \newblock \url{https://doi.org/10.1145/3386569.3392383}
+\bibitem{zhou2024implicit} S. Zhou, Y. Chang, N. Mukai, H. Santo, F. Okura, Y. Matsushita, and S. Zhao. \newblock Path-Space Differentiable Rendering of Implicit Surfaces. \newblock In \emph{ACM SIGGRAPH 2024 Conference Proceedings}, 2024. \newblock \url{https://doi.org/10.1145/3641519.3657473}
+\bibitem{li2018megadepth} Z. Li and N. Snavely. \newblock MegaDepth: Learning Single-View Depth Prediction from Internet Photos. \newblock In \emph{Proceedings of the IEEE Conference on Computer Vision and Pattern Recognition (CVPR)}, 2018. \newblock \url{https://openaccess.thecvf.com/content_cvpr_2018/html/Li_MegaDepth_Learning_Single-View_CVPR_2018_paper.html}
+\bibitem{yang2024depthanythingv2} L. Yang, B. Kang, Z. Huang, X. Xu, J. Feng, and H. Zhao. \newblock Depth Anything V2. \newblock arXiv:2406.09414, 2024. \newblock \url{https://arxiv.org/abs/2406.09414}
+\end{thebibliography}
+\end{document}

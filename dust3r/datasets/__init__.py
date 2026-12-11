@@ -5,7 +5,10 @@ from .base.batched_sampler import BatchedRandomSampler  # noqa
 from .arkitscenes import ARKitScenes  # noqa
 from .blendedmvs import BlendedMVS  # noqa
 from .co3d import Co3d  # noqa
+from .dl3dv import DL3DV  # noqa
+from .dynamic_replica import DynamicReplica  # noqa
 from .habitat import Habitat  # noqa
+from .mapfree import MapFree  # noqa
 from .megadepth import MegaDepth  # noqa
 from .scannetpp import ScanNetpp  # noqa
 from .staticthings3d import StaticThings3D  # noqa

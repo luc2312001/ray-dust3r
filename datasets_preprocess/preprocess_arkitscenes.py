@@ -20,12 +20,16 @@ import quaternion
 from scipy import interpolate
 import cv2
 
+import path_to_root  # noqa
+from dust3r.utils.parallel import parallel_threads
+
 
 def get_parser():
     parser = argparse.ArgumentParser()
     parser.add_argument('--arkitscenes_dir', required=True)
     parser.add_argument('--precomputed_pairs', required=True)
     parser.add_argument('--output_dir', default='data/arkitscenes_processed')
+    parser.add_argument('--workers', type=int, default=os.cpu_count() or 1, help='Frame workers (1 = serial).')
     return parser
 
 
@@ -63,8 +67,7 @@ def read_traj(traj_path):
     timestamps = []
     poses_p_to_w = []
     with open(traj_path) as f:
-        traj_lines = f.readlines()
-        for line in traj_lines:
+        for line in f:
             tokens = line.split()
             assert len(tokens) == 7
             traj_timestamp = float(tokens[0])
@@ -90,7 +93,42 @@ def read_traj(traj_path):
     return timestamps, poses, quaternions, poses_p_to_w
 
 
-def main(rootdir, pairsdir, outdir):
+def convert_frame(basename, out_scene_subdir, rgb_dir, depth_dir, sky_direction_scene):
+    img_out = os.path.join(out_scene_subdir, 'vga_wide', basename.replace('.png', '.jpg'))
+    depth_out = os.path.join(out_scene_subdir, 'lowres_depth', basename)
+    needs_rgb = not osp.isfile(img_out)
+    needs_depth = not osp.isfile(depth_out)
+    if not needs_rgb and not needs_depth:
+        return
+
+    vga_wide_path = osp.join(rgb_dir, basename)
+    depth_path = osp.join(depth_dir, basename)
+
+    transpose = getattr(Image, 'Transpose', Image)
+    rotations = {
+        'RIGHT': (transpose.ROTATE_90, cv2.ROTATE_90_COUNTERCLOCKWISE),
+        'LEFT': (transpose.ROTATE_270, cv2.ROTATE_90_CLOCKWISE),
+        'DOWN': (transpose.ROTATE_180, cv2.ROTATE_180),
+    }
+    rotation = rotations.get(sky_direction_scene)
+    with Image.open(vga_wide_path) as source:
+        size = source.size
+        if sky_direction_scene in ('LEFT', 'RIGHT'):
+            size = size[::-1]
+        if needs_rgb:
+            rgb = source if rotation is None else source.transpose(rotation[0])
+            rgb.save(img_out)
+
+    if needs_depth:
+        depth = cv2.imread(depth_path, cv2.IMREAD_UNCHANGED)
+        if rotation is not None:
+            depth = cv2.rotate(depth, rotation[1])
+        depth = cv2.resize(depth, size, interpolation=cv2.INTER_NEAREST_EXACT)
+        if not cv2.imwrite(depth_out, depth):
+            raise OSError(f'Could not write {depth_out}')
+
+
+def main(rootdir, pairsdir, outdir, workers=os.cpu_count() or 1):
     os.makedirs(outdir, exist_ok=True)
 
     subdirs = ['Test', 'Training']
@@ -117,9 +155,9 @@ def main(rootdir, pairsdir, outdir):
 
             # STEP 2: read selected_pairs.npz
             selected_pairs_path = osp.join(pairsdir, subdir, scene_subdir, 'selected_pairs.npz')
-            selected_npz = np.load(selected_pairs_path)
-            selection, pairs = selected_npz['selection'], selected_npz['pairs']
-            selected_sky_direction_scene = str(selected_npz['sky_direction_scene'][0])
+            with np.load(selected_pairs_path) as selected_npz:
+                selection, pairs = selected_npz['selection'], selected_npz['pairs']
+                selected_sky_direction_scene = str(selected_npz['sky_direction_scene'][0])
             if len(selection) == 0 or len(pairs) == 0:
                 # not a valid scene
                 continue
@@ -155,45 +193,9 @@ def main(rootdir, pairsdir, outdir):
                 os.makedirs(os.path.join(out_scene_subdir, 'vga_wide'), exist_ok=True)
                 os.makedirs(os.path.join(out_scene_subdir, 'lowres_depth'), exist_ok=True)
                 assert isinstance(sky_direction_scene, str)
-                for basename in images:
-                    img_out = os.path.join(out_scene_subdir, 'vga_wide', basename.replace('.png', '.jpg'))
-                    depth_out = os.path.join(out_scene_subdir, 'lowres_depth', basename)
-                    if osp.isfile(img_out) and osp.isfile(depth_out):
-                        continue
-
-                    vga_wide_path = osp.join(rgb_dir, basename)
-                    depth_path = osp.join(depth_dir, basename)
-
-                    img = Image.open(vga_wide_path)
-                    depth = cv2.imread(depth_path, cv2.IMREAD_UNCHANGED)
-
-                    # rotate the image
-                    if sky_direction_scene == 'RIGHT':
-                        try:
-                            img = img.transpose(Image.Transpose.ROTATE_90)
-                        except Exception:
-                            img = img.transpose(Image.ROTATE_90)
-                        depth = cv2.rotate(depth, cv2.ROTATE_90_COUNTERCLOCKWISE)
-                    elif sky_direction_scene == 'LEFT':
-                        try:
-                            img = img.transpose(Image.Transpose.ROTATE_270)
-                        except Exception:
-                            img = img.transpose(Image.ROTATE_270)
-                        depth = cv2.rotate(depth, cv2.ROTATE_90_CLOCKWISE)
-                    elif sky_direction_scene == 'DOWN':
-                        try:
-                            img = img.transpose(Image.Transpose.ROTATE_180)
-                        except Exception:
-                            img = img.transpose(Image.ROTATE_180)
-                        depth = cv2.rotate(depth, cv2.ROTATE_180)
-
-                    W, H = img.size
-                    if not osp.isfile(img_out):
-                        img.save(img_out)
-
-                    depth = cv2.resize(depth, (W, H), interpolation=cv2.INTER_NEAREST_EXACT)
-                    if not osp.isfile(depth_out):  # avoid destroying the base dataset when you mess up the paths
-                        cv2.imwrite(depth_out, depth)
+                jobs = [(name, out_scene_subdir, rgb_dir, depth_dir, sky_direction_scene)
+                        for name in dict.fromkeys(images)]
+                parallel_threads(convert_frame, jobs, workers=workers, star_args=True, front_num=0, leave=False)
 
                 # save at the end
                 np.savez(scene_metadata_path,
@@ -352,4 +354,4 @@ def find_scene_orientation(poses_cam_to_world):
 if __name__ == '__main__':
     parser = get_parser()
     args = parser.parse_args()
-    main(args.arkitscenes_dir, args.precomputed_pairs, args.output_dir)
+    main(args.arkitscenes_dir, args.precomputed_pairs, args.output_dir, workers=args.workers)
