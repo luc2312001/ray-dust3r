@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import tempfile
+from contextlib import ExitStack
 from functools import partial
 from pathlib import Path
 
@@ -11,7 +12,9 @@ import numpy as np
 import torch
 
 from . import CACHE_VERSION, RAY_EPSILON_FRACTION
-from .render import GRAZING, Mesh, array_ops, flat_indices, length, replay, sphere, trace
+from .derivatives import path_blocks
+from .render import GRAZING, Mesh, array_ops, flat_indices, length, sphere, trace
+from .sparse import FACTOR_FILES
 
 
 def mesh_array(mesh, value):
@@ -69,7 +72,7 @@ class Observation:
         world = camera @ self.pose[:3, :3].T
         return world / np.linalg.norm(world, axis=-1, keepdims=True), world
 
-    def associate(self, mesh, tolerance, count, rng):
+    def associate(self, mesh, tolerance):
         rays, world = self.rays(self.valid)
         origin = self.pose[:3, 3]
         points = origin + self.depth[self.valid, None] * world
@@ -83,11 +86,10 @@ class Observation:
         nearest = distances.argmin(1)
         errors = distances[xp.arange(len(nearest), **opts), nearest]
         eligible = host_array(flat_indices(on_surface & (errors <= tolerance)))
-        selected = np.sort(rng.choice(eligible, min(count, len(eligible)), replace=False))
-        pixels = np.flatnonzero(self.valid)[selected]
-        sample_ids = mesh_array(mesh, selected)
-        ids = host_array(candidates[sample_ids, nearest[sample_ids]])
-        eligible_errors = host_array(errors[mesh_array(mesh, eligible)])
+        pixels = np.flatnonzero(self.valid)[eligible]
+        rows = mesh_array(mesh, eligible)
+        ids = host_array(candidates[rows, nearest[rows]])
+        eligible_errors = host_array(errors[rows])
         height, width = self.depth.shape
         # Match BaseStereoViewDataset.transpose_to_landscape, including K row order.
         model_k = self.k
@@ -97,11 +99,10 @@ class Observation:
             model_k = self.k[[1, 0, 2]]
         metadata = dict(key=self.key, shape=[height, width], camera_pose=self.pose.tolist(),
                         model_intrinsics=model_k.tolist(), valid=int(self.valid.sum()), eligible=len(eligible),
-                        samples=len(selected), inclusion_probability=len(selected) / max(len(eligible), 1),
                         coverage=len(eligible) / max(int(self.valid.sum()), 1),
                         association_rmse=float(np.sqrt(np.mean(eligible_errors ** 2))) if len(eligible) else None,
                         association_max=float(eligible_errors.max()) if len(eligible) else None)
-        return metadata, pixels, ids, host_array(points[sample_ids])
+        return metadata, pixels, ids, host_array(points[rows])
 
 
 class Scene:
@@ -146,74 +147,120 @@ class Scene:
             return TorchMesh(vertices, self.faces, ray_epsilon, self.device)
         return Mesh(vertices, self.faces, ray_epsilon)
 
-    def probe(self, settings, seed):
-        rng = np.random.default_rng(seed)
-        camera = int(rng.choice(len(self.cameras), p=self.probabilities))
-        light, basis = None, None
+    def configurations(self, settings, rng):
         if settings['mode'] == 'directional':
-            light = sphere(rng.random(2)).tolist()
+            lights = [(light.tolist(), None) for light in sphere(rng.random((settings['lights'], 2)))]
         elif settings['mode'] == 'sh':
-            # Uniform basis p_q = beta_q = 1/Q, so sqrt(beta_q / p_q) = 1.
-            basis = int(rng.integers((settings['sh_degree'] + 1) ** 2))
-        return dict(camera=camera, directional=light, basis=basis,
-                    cotangent_seed=int(rng.integers(2**63)), path_seed=int(rng.integers(2**63)))
+            lights = [(None, basis) for basis in range((settings['sh_degree'] + 1) ** 2)]
+        else:
+            lights = [(None, None)]
+        for camera, probability in enumerate(self.probabilities):
+            for directional, basis in lights:
+                yield dict(camera=camera, directional=directional, basis=basis,
+                           weight=float(probability) / len(lights), path_seed=int(rng.integers(2**63)))
 
-    def path_samples(self, probe, settings):
-        obs = self.cameras[probe['camera']]
-        rays, _ = obs.rays(obs.measurement)
+    def path_samples(self, configuration, settings, rays=None, start=0):
+        obs = self.cameras[configuration['camera']]
+        if rays is None:
+            rays, _ = obs.rays(obs.measurement)
         rays = mesh_array(self.mesh, rays)
         origin = mesh_array(self.mesh, obs.pose[:3, 3])
-        rng = np.random.default_rng(probe['path_seed'])
-        for _ in range(settings['replicates'] * settings['spp']):
-            random = rng.random((settings['bounces'], 2, len(rays), 2))
+        seeds = np.random.default_rng(configuration['path_seed'])
+        for seed in seeds.integers(2**63, size=settings['replicates'] * settings['spp']):
+            rng = np.random.Generator(np.random.PCG64(seed))
+            # Draws are indexed by global row, independent of assembly chunk size.
+            rng.bit_generator.advance(start * settings['bounces'] * 2)
+            random = rng.random((len(rays), settings['bounces'], 2)).transpose(1, 0, 2)
             yield origin, rays, mesh_array(self.mesh, random)
 
-    def trace(self, mesh, probe, settings, origin, rays, random):
-        light = probe['directional']
+    def trace(self, mesh, configuration, settings, origin, rays, random, statistics=None):
+        light = configuration['directional']
         return trace(mesh, origin, rays, random, settings['bounces'],
-                     None if light is None else mesh_array(mesh, np.asarray(light)), probe['basis'], settings['strength'])
+                     None if light is None else mesh_array(mesh, np.asarray(light, dtype=np.float64)), configuration['basis'],
+                     settings['strength'], statistics)
 
-    def vjp(self, probe, settings):
-        n = self.measurements[probe['camera']]['pixels']
-        rng = np.random.default_rng(probe['cotangent_seed'])
-        cotangent = torch.as_tensor((2 * rng.integers(2, size=n) - 1) / np.sqrt(n), device=self.device)
-        vertices = torch.as_tensor(self.vertices, device=self.device).requires_grad_()
-        for origin, rays, random in self.path_samples(probe, settings):
-            paths, background = self.trace(self.mesh, probe, settings, origin, rays, random)
-            image = replay(vertices, self.mesh, origin, rays, paths, background, settings['albedo'])
-            if image.requires_grad:
-                (image @ cotangent).backward()
-        # A miss or entirely dark path is a legitimate zero measurement.
-        if vertices.grad is None:
-            return np.zeros_like(self.vertices)
-        return vertices.grad.cpu().numpy() / (settings['replicates'] * settings['spp'])
+    def jacobian_chunks(self, configuration, settings, statistics=None):
+        camera = self.cameras[configuration['camera']]
+        rays, _ = camera.rays(camera.measurement)
+        vertices = len(self.vertices)
+        num_samples = settings['replicates'] * settings['spp']
+        row_scale = np.sqrt(configuration['weight'] / len(rays)) / num_samples
+        for start in range(0, len(rays), 256):
+            chunk = rays[start:start + 256]
+            keys, values = [], []
+            for origin, directions, random in self.path_samples(configuration, settings, chunk, start):
+                paths, _ = self.trace(self.mesh, configuration, settings, origin, directions, random, statistics)
+                for rows, ids, blocks in path_blocks(self.mesh, origin, directions, paths,
+                                                     settings['albedo'], self.device):
+                    keys.append((rows[:, None] * vertices + ids).flatten())
+                    values.append(blocks.flatten(0, 1))
+            unique = torch.empty(0, dtype=torch.long, device=self.device)
+            blocks = torch.empty((0, 3), dtype=torch.float64, device=self.device)
+            if keys:
+                unique, inverse = torch.unique(torch.cat(keys), return_inverse=True)
+                blocks = blocks.new_zeros((len(unique), 3)).index_add_(0, inverse, torch.cat(values))
+                nonzero = blocks.ne(0).any(1)
+                unique, blocks = unique[nonzero], blocks[nonzero] * row_scale
+                if not torch.isfinite(blocks).all():
+                    raise ValueError('Nonfinite derivative blocks; inspect grazing and short paths')
+            yield len(chunk), unique // vertices, unique % vertices, blocks
 
 
-def normalize(sketch, alpha, epsilon):
-    probes = sketch.shape[-1]
-    blocks = (sketch @ sketch.transpose(0, 2, 1)) / probes
-    eig, basis = np.linalg.eigh(blocks)
+def write_factor(scene, payload, configurations, settings):
+    """Write sorted row blocks incrementally, without materializing a dense Jacobian."""
+    pointers = [np.zeros(1, dtype=np.int64)]
+    count = rows_written = 0
+    vertex_count = len(scene.vertices)
+    if vertex_count - 1 > np.iinfo(np.int32).max:
+        raise ValueError('Mesh vertex IDs exceed the sparse cache format')
+    diagonal = torch.zeros((vertex_count, 3, 3), dtype=torch.float64, device=scene.device)
+    storage = np.dtype(settings['storage']).newbyteorder('<')
+    statistics = {key: mesh_array(scene.mesh, np.asarray(value)) for key, value in
+                  dict(rejected_backfaces=0, finite_segments=0, min_segment_length=np.inf,
+                       min_segment_cosine=np.inf).items()}
+    with ExitStack() as files:
+        id_file, block_file = [files.enter_context((payload / name).open('wb')) for name in FACTOR_FILES[1:]]
+        for configuration in configurations:
+            configuration['row_start'] = rows_written
+            for size, rows, ids, blocks in scene.jacobian_chunks(configuration, settings, statistics):
+                row_counts = np.bincount(host_array(rows), minlength=size)
+                pointers.append(count + np.cumsum(row_counts))
+                count += len(ids)
+                rows_written += size
+                stored = host_array(blocks).astype(storage)
+                if not np.isfinite(stored).all() or (len(stored) and not np.any(stored != 0, axis=1).all()):
+                    raise ValueError('Derivative blocks cannot be represented at this storage precision')
+                host_array(ids).astype('<i4').tofile(id_file)
+                stored.tofile(block_file)
+                values = blocks.to(dtype=torch.float32).double() if storage.itemsize == 4 else blocks
+                diagonal.index_add_(0, ids, values[:, :, None] * values[:, None, :])
+    offsets = np.concatenate(pointers)
+    if offsets[-1] <= np.iinfo(np.int32).max:
+        offsets = offsets.astype(np.int32)
+    np.save(payload / FACTOR_FILES[0], offsets, allow_pickle=False)
+    blocks = host_array(diagonal)
     traces = np.trace(blocks, axis1=1, axis2=2)
+    raw_trace = float(traces.sum())
+    h0 = raw_trace / (3 * vertex_count)
     supported = traces > 0
-    h0 = float(traces[supported].mean() / 3) if supported.any() else 0.
-    gram = sketch.reshape(-1, probes)
-    total = np.square(gram.T @ gram / probes).sum()
-    coupling = float(np.clip(1 - np.square(blocks).sum() / total, 0, 1)) if total > 0 else None
-    condition = None
-    if h0:
-        eig = np.maximum(eig, 0)
-        condition = (eig[:, -1] + epsilon * h0) / (eig[:, 0] + epsilon * h0)
-        if alpha:
-            transform = (basis * (eig[:, None, :] / h0 + epsilon) ** (-alpha / 2)) @ basis.transpose(0, 2, 1)
-            sketch = transform @ sketch
-    diagnostics = dict(raw_trace=float(traces.sum()), h0=h0, supported_vertices=int(supported.sum()),
-                       off_diagonal_energy_fraction=coupling)
-    return sketch, traces, condition, diagnostics
+    condition = np.full(vertex_count, np.nan)
+    if h0 > 0:
+        eig = np.maximum(np.linalg.eigvalsh(blocks[supported]), 0)
+        floor = settings['block_epsilon'] * h0
+        condition[supported] = (eig[:, -1] + floor) / (eig[:, 0] + floor)
+    np.savez(payload / 'diagnostics.npz', trace=traces, condition=condition, diagonal=blocks)
+    rows = len(offsets) - 1
+    diagnostics = dict(raw_trace=raw_trace, h0=h0, supported_vertices=int(supported.sum()),
+                       block_density=count / (rows * vertex_count),
+                       factor_bytes=int(offsets.nbytes + count * (4 + 3 * storage.itemsize)),
+                       paths={key: value.item() if np.isfinite(value.item()) else None
+                              for key, value in statistics.items()})
+    return dict(rows=rows, blocks=count, vertices=vertex_count, dtype=storage.str), diagnostics
 
 
 def build(scene, output, settings):
-    association_rng, probe_rng, validation_rng = [np.random.default_rng(s) for s in
-                                                  np.random.SeedSequence(settings['seed']).spawn(3)]
+    light_rng, validation_rng = [np.random.default_rng(s) for s in
+                                 np.random.SeedSequence(settings['seed']).spawn(2)]
     records, associations, keys = [], {}, set()
     for obs in scene.observations:
         if obs.key is None:
@@ -221,35 +268,27 @@ def build(scene, output, settings):
         if tuple(obs.key) in keys:
             raise ValueError(f'Duplicate observation key {obs.key}')
         keys.add(tuple(obs.key))
-        record, pixels, ids, points = obs.associate(scene.mesh, settings['association_tolerance'],
-                                                   settings['samples'], association_rng)
+        record, pixels, ids, points = obs.associate(scene.mesh, settings['association_tolerance'])
         index = len(records)
         records.append(record)
-        associations.update({f'pixels_{index}': pixels, f'ids_{index}': ids, f'points_{index}': points})
-    if not any(item['samples'] for item in records):
+        valid = obs.valid.T if obs.depth.shape[1] < obs.depth.shape[0] else obs.valid
+        associations.update({f'pixels_{index}': pixels, f'ids_{index}': ids, f'points_{index}': points,
+                             f'valid_{index}': np.packbits(valid)})
+    if not any(item['eligible'] for item in records):
         valid_pixels = sum(item['valid'] for item in records)
         raise ValueError(f'{scene.name}: no supported vertex associations across {valid_pixels} valid pixels '
                          f"at tolerance {settings['association_tolerance']:g} {scene.units}. "
                          'Inspect the mesh, camera alignment, and fusion voxel size.')
 
-    probes = [scene.probe(settings, int(probe_rng.integers(2**63))) for _ in range(settings['probes'])]
-    held_out = [scene.probe(settings, int(validation_rng.integers(2**63)))
-                for _ in range(settings['validation_probes'])]
-    sketch = np.stack([scene.vjp(probe, settings) for probe in probes], axis=-1)
-    if not np.isfinite(sketch).all():
-        raise ValueError('Nonfinite VJPs; inspect mesh units, grazing and short paths')
-    sketch, traces, condition, diagnostics = normalize(sketch, settings['alpha'], settings['block_epsilon'])
-    if not diagnostics['supported_vertices']:
-        raise ValueError('Scene has zero transport sensitivity at this probe budget')
-    sketch = sketch.astype(settings['storage'])
-    if not np.isfinite(sketch).all() or not np.any(sketch):
-        raise ValueError('Sketch cannot be represented in the requested storage precision')
+    configurations = list(scene.configurations(settings, light_rng))
+    validation_settings = dict(settings, lights=settings['validation_lights'])
+    held_out = list(scene.configurations(validation_settings, validation_rng))
 
     metadata = dict(version=CACHE_VERSION, scene=scene.name, units=scene.units, scene_length=scene.length,
                     geometry_hash=scene.geometry_hash, measurements=scene.measurements, observations=records,
-                    settings=settings, probes=probes, held_out=held_out, diagnostics=diagnostics,
+                    settings=settings, configurations=configurations, held_out=held_out,
                     derivative=dict(grazing_cosine=GRAZING, ray_epsilon=scene.mesh.ray_epsilon,
-                                    parameterization='fixed primary hits, reference-area secondary replay',
+                                    parameterization='fixed camera rays, detached secondary barycentrics and escape directions',
                                     shading='one-sided flat Lambertian', sensor='linear grayscale',
                                     depth='optical axis', sh='real orthonormal, uniform complete bands'),
                     software=dict(numpy=np.__version__, torch=str(torch.__version__), device=str(scene.device),
@@ -261,9 +300,8 @@ def build(scene, output, settings):
     with tempfile.TemporaryDirectory(dir=output.parent, prefix='.transport-') as temporary:
         payload = Path(temporary) / 'cache'
         payload.mkdir()
-        np.save(payload / 'sketch.npy', sketch, allow_pickle=False)
+        metadata['factor'], metadata['diagnostics'] = write_factor(scene, payload, configurations, settings)
         np.savez(payload / 'associations.npz', **associations)
-        np.savez(payload / 'diagnostics.npz', trace=traces, condition=condition)
         np.savez_compressed(payload / 'measurement_masks.npz', *(o.measurement for o in scene.cameras))
         (payload / 'metadata.json').write_text(json.dumps(metadata, indent=2), encoding='utf-8')
         payload.rename(output)
@@ -287,7 +325,8 @@ def main():
     prepare.add_argument('--voxel-size', type=float, help='fusion voxel size in scene units (default: longest extent / 128)')
     prepare.add_argument('--dataset', required=True, help='DUSt3R dataset class name')
     prepare.add_argument('--root', required=True, help='root of the preprocessed DUSt3R dataset')
-    prepare.add_argument('--pairs', nargs='+', type=int, required=True, help='zero-based, same-scene dataset pair indices')
+    prepare.add_argument('--pairs', nargs='+', type=int, required=True,
+                         help='zero-based scene identifiers for CO3D; enumerate pairs covering all views for other datasets')
     prepare.add_argument('--scene', required=True, help='scene name in the manifest')
     prepare.add_argument('--units', required=True, help='common units for mesh, depths, and translations')
     prepare.add_argument('--resolution', nargs='+', type=positive, default=[224], help='square size or WIDTH HEIGHT')
@@ -299,7 +338,6 @@ def main():
     create.add_argument('manifest', type=Path)
     create.add_argument('output', type=Path)
     create.add_argument('--association-tolerance', type=float, required=True, help='strict tolerance in scene units')
-    create.add_argument('--samples', type=positive, default=256, help='maximum sampled pixels per observation')
     create.add_argument('--mode', choices=['directional', 'constant', 'sh'], default='directional')
     create.add_argument('--sh-degree', type=int, choices=[0, 1, 2], default=1)
     create.add_argument('--strength', type=float, default=1.)
@@ -307,11 +345,10 @@ def main():
     create.add_argument('--bounces', type=positive, default=2, help='1 is the direct-only control')
     create.add_argument('--spp', type=positive, default=8, help='paths per measured pixel per replicate')
     create.add_argument('--replicates', type=positive, default=2)
-    create.add_argument('--probes', type=positive, default=16)
-    create.add_argument('--validation-probes', type=positive, default=4)
-    create.add_argument('--alpha', type=float, default=0.)
+    create.add_argument('--lights', type=positive, default=16, help='IID directional lights per camera')
+    create.add_argument('--validation-lights', type=positive, default=4, help='independent held-out directional lights')
     create.add_argument('--block-epsilon', type=float, default=0.01)
-    create.add_argument('--storage', choices=['float16', 'float32'], default='float32')
+    create.add_argument('--storage', choices=['float32', 'float64'], default='float32')
     create.add_argument('--seed', type=int, default=0)
     verify = commands.add_parser('validate', help='compare held-out derivatives and nonlinear renders')
     verify.add_argument('manifest', type=Path)
@@ -356,9 +393,9 @@ def main():
         settings = vars(args).copy()
         for name in ('manifest', 'command', 'output', 'device'):
             del settings[name]
-        if not (0 < args.albedo < 1 and 0 <= args.alpha <= 1 and args.seed >= 0 and
+        if not (0 < args.albedo < 1 and args.seed >= 0 and
                 all(np.isfinite(x) and x > 0 for x in (args.strength, args.block_epsilon, args.association_tolerance))):
-            parser.error('Invalid albedo, block normalization, seed, strength or association tolerance')
+            parser.error('Invalid albedo, diagnostic epsilon, seed, strength or association tolerance')
         result = build(load_scene(args.manifest), args.output, settings)
         print(json.dumps(dict(scene=result['scene'], diagnostics=result['diagnostics'],
                               observations=result['observations']), indent=2))

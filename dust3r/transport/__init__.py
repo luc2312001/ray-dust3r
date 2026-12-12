@@ -1,4 +1,4 @@
-"""Offline path-transport distillation; not needed for ordinary inference."""
+"""Offline sparse path-transport supervision; not needed for ordinary inference."""
 
-CACHE_VERSION = 1
+CACHE_VERSION = 2
 RAY_EPSILON_FRACTION = 1e-7

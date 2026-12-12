@@ -1,4 +1,4 @@
-# Path-transport metric distillation
+# Full sparse path-transport supervision
 
 This is an opt-in training loss. It uses a single registered reference mesh per scene, never renders during training, and does not change DUSt3R's model, confidence loss, or image-only inference.
 
@@ -12,11 +12,11 @@ python -m dust3r.transport.preprocess prepare meshes/room-01.ply scenes/room-01 
 
 Append `--device cuda` to validate the scene mesh on a CUDA GPU. With `--from-depth`, this also runs TSDF voxel integration and the surface-cell scan on the GPU. Dataset decoding, crop export, triangulation, and file writes still run on the CPU. All commands default to `--device cpu`.
 
-Replace the example paths and `--pairs 0` with the zero-based pair indices for your mesh's scene (for example, `--pairs 17 23 41`). Use the same dataset options, resolution, and seed in training, with `aug_crop=False`. Pass optional loader arguments such as the split with `--dataset-options '{"split":"train"}'` where your shell preserves the JSON quotes. The command writes `scenes/room-01/scene.json`, `mesh.npz`, and the deduplicated observation files. It uses the first two valid observations as measurement cameras with an 8-pixel grid by default; tune `--measurement-cameras` and `--measurement-stride` if needed. It does not align a mesh to the cameras.
+Replace the example paths and supply zero-based, same-scene pair indices. For CO3D, these identify the sequence: the exporter reads every usable frame at the fixed square crop, independently of which frames the training pair sampler selects. For other datasets, pass pairs covering all available reference views or export a complete manifest manually. Use the same dataset options, resolution, and seed in training, with `aug_crop=False`. Pass optional loader arguments such as the split with `--dataset-options '{"split":"train"}'` where your shell preserves the JSON quotes. The command writes `scenes/room-01/scene.json`, `mesh.npz`, and the deduplicated observation files. It uses the first two valid observations as measurement cameras with an 8-pixel grid by default; tune `--measurement-cameras` and `--measurement-stride` if needed. It does not align a mesh to the cameras.
 
 ### Prepare from depth without a supplied mesh
 
-Use `--from-depth` and omit the mesh positional argument. DUSt3R groups the selected views by `(dataset, scene)` and fuses their valid optical-axis depths using the dataset intrinsics and camera-to-world poses. The `scene` field identifies the shared coordinate frame; `(dataset, label, instance)` still identifies an individual cached view.
+Use `--from-depth` and omit the mesh positional argument. The exporter verifies a shared `(dataset, scene)` and fuses the exported views' valid optical-axis depths using the dataset intrinsics and camera-to-world poses. The `scene` field identifies the shared coordinate frame; `(dataset, label, instance)` still identifies an individual cached view.
 
 ```bash
 python -m dust3r.transport.preprocess prepare scenes/co3d_224/example --from-depth \
@@ -57,7 +57,7 @@ Each observation `.npz` contains:
 
 `key` must match the existing dataset's `(dataset, label, instance)` exactly. Omit it for measurement-only cameras. Positive `measurement_weight`s are normalized into camera selection probabilities; a missing weight is zero. `scene_length` optionally sets the characteristic length; the default is the mesh bounding-box diagonal.
 
-For supervised observations, export the exact training crop and resize, **before** DUSt3R's final portrait-to-landscape transpose. If exporting from an already returned dataset view with `true_shape[0] > true_shape[1]`, transpose its depth and validity mask back and undo the intrinsics row swap (`K[[1, 0, 2]]`). Use a fixed resolution and disable geometric augmentation for the pilot. In particular, a square target avoids the random portrait/landscape crop choice for nearly square source images. Nongeometric RGB augmentation is compatible. Camera or sampled-depth mismatches error out at training time.
+For supervised observations, export the exact training crop and resize, **before** DUSt3R's final portrait-to-landscape transpose. If exporting from an already returned dataset view with `true_shape[0] > true_shape[1]`, transpose its depth and validity mask back and undo the intrinsics row swap (`K[[1, 0, 2]]`). Use a fixed resolution and disable geometric augmentation for the pilot. In particular, a square target avoids the random portrait/landscape crop choice for nearly square source images. Nongeometric RGB augmentation is compatible. Camera, validity, or associated-depth mismatches error out at training time.
 
 ## 2. Build and validate caches
 
@@ -66,13 +66,15 @@ python -m dust3r.transport.preprocess build scenes/room-01/scene.json caches/roo
 python -m dust3r.transport.preprocess validate scenes/room-01/scene.json caches/room-01 perturbation.npy --steps 0.01 0.1 1 --spp 64
 ```
 
-For GPU cache generation and validation, append `--device cuda` to `build` or `validate`. This runs ray intersections, path replay, and differentiation with CUDA-enabled PyTorch; loading, BVH construction, and writing the cache remain on the CPU. The cache format is the same for both devices, so you can build on CUDA and validate or train from the cache on CPU.
+For GPU cache generation and validation, append `--device cuda` to `build` or `validate`. This runs ray intersections, analytic derivative accumulation, and sparse coalescing with CUDA-enabled PyTorch; loading, BVH construction, and writing the cache remain on the CPU. The cache format is shared across devices. Training streams sparse factor chunks to the predictions' device and uses the factor and its transpose without calling the renderer.
 
-Choose the tolerance in scene units based on the mesh and registration. A pixel is eligible only when its depth agrees with the first front-facing mesh hit and a vertex of that hit triangle is within tolerance. Use a suitably resolved mesh; no association interpolation is done. Check coverage and association errors before continuing. Sampling is fixed and uniform without replacement over eligible pixels per observation, not uniform over surface area.
+Choose the tolerance in scene units based on the mesh and registration. A pixel is eligible only when its depth agrees with the nearest mesh intersection, that hit is front-facing, and a vertex of the hit triangle is within tolerance. Use a suitably resolved mesh; no association interpolation is done. Check coverage and association errors before continuing. Every eligible pixel of both views participates. The model fits scale over all valid pixels of the pair, converts residuals to world displacements, and averages duplicates per reference vertex. Unassociated scene vertices have zero displacement but still participate in reference light paths.
 
-`--bounces 1` is the direct-only control. Use `--mode constant`, `directional`, or `sh` (degree 1 by default, complete bands). The signed SH probes use uniform basis draws with total coefficient second moment one. `--replicates` and `--spp` control derivative sampling; `--probes` controls sketch rank. `--alpha` optionally block-normalizes the vertex-space metric and defaults to zero. Outputs include the sketch, associations, camera masks, raw block trace and condition diagnostics, and reproducible held-out probe settings. Cache output directories are immutable; use a new one when changing geometry, cropping, sensor support, or settings.
+`--bounces 1` is the direct-only control. The default `--mode directional` uses `--lights` independent uniform directions at every measurement camera, including dark configurations. `--mode sh` uses every real orthonormal coefficient through `--sh-degree` (default 1), with coefficient weight `1/(L+1)^2`. `--mode constant` is an additional uniform environment diagnostic. `--replicates` and `--spp` control integration; all sample contributions to a row are averaged before any squaring.
 
-The offline renderer uses flat Lambertian shading and sums all supported path depths in linear grayscale radiance. It traces primary, shadow, and continuation rays at the reference. Analytic autodiff replays fixed support; on secondary segments it differentiates the smooth exchange and the area Jacobian with the reference area PDF held fixed. Front-facing incidence within `1e-7` of grazing and ray hits at or below `1e-7 × scene_length` are excluded. This does not estimate moving-visibility boundary terms.
+The cache stores the complete weighted factor: one row per measured pixel and camera–illumination configuration, weighted by the square root of the camera probability times the illumination weight divided by the number of measured pixels. `row_ptr.npy` indexes little-endian int32 vertex IDs in `vertex_ids.bin` and corresponding XYZ blocks in `blocks.bin`. `metadata.json` records shape, dtype, row ranges, camera masks/weights, path seeds, association coverage, geometry hash, and renderer settings. Blocks use FP32 by default (`--storage float64` for reference checks). Only exact zero blocks are omitted, not small coefficients. There is no image sketch, rank truncation, or block whitening. `diagnostics.npz` includes the stored factor's per-vertex Gram diagonal blocks, traces and regularized condition numbers. Cache directories are immutable: rebuild legacy sketch caches in a new root.
+
+The offline renderer uses flat one-sided Lambertian shading and linear grayscale radiance. It sums directional next-event connections before squaring. Environment modes contribute only on a sampled escape, including an escape immediately after the final allowed scattering event. The analytic derivatives move secondary barycentric samples with their triangles, differentiate both endpoint normals, the connecting direction and inverse-square exchange, and include the target area change with the reference area PDF held fixed. Primary rays and escaping world directions are fixed. The intersection policy excludes grazing incidence at cosine `1e-7` and hits at or below `1e-7 × scene_length`; metadata reports minimum accepted finite-segment length and cosine and rejected backfaces. The method does not estimate moving visibility boundaries.
 
 `validate` takes an `(N, 3)` world displacement based on the mesh's vertex order. Sweep step sizes and sample counts; compare central differences of the frozen replay first, then the held-out nonlinear renders that retrace visibility. Test coherent and high-frequency perturbations as well as real pretrained residuals. To lift a pretrained pair, compute its full-valid-pair residuals with the first camera pose, select the stored `pixels_i` from each landscape-oriented view, and average their displacements by `ids_i` in `associations.npz` (zero at all other vertices). Activation thresholds and the loss weight are experimental choices, not defaults inferred from the smoke tests.
 
@@ -90,7 +92,7 @@ bash scripts/prepare_transport_stage1.sh --root "$DATA" --mode uniform --fractio
 
 Use `--count 2` instead of `--fraction 0.25` for an exact count. If neither is specified, uniform sampling selects **10%**, rounded up. Use `--mode all` (or `--all`) without a count or fraction to prepare every eligible scene. `--dry-run` previews the selection and `--prepare-only` exports meshes without building caches.
 
-If an earlier depth-fusion run failed with no supported vertex associations or degenerate triangles, rerun the same batch command after updating the code. Completed caches are skipped; unfinished legacy fusion exports are regenerated in a versioned scene directory without overwriting the old export. Fusion now removes tiny triangles that fall below the renderer's world-space area threshold.
+Completed full sparse caches are skipped on rerun. Legacy caches require a new cache root and a full-observation export rather than reuse of a scene fused from a subset of frames.
 
 #### Option 2: Name the scenes manually
 
@@ -100,7 +102,7 @@ bash scripts/prepare_transport_stage1.sh --root "$DATA" --scenes tv/28_967_2810 
 
 Replace these example names with the exact `category/sequence` IDs in your training split. `--mode all --dry-run` lists the IDs. Do not combine `--scenes` with a sampling mode, count, or fraction. In Colab, you can replace `bash scripts/prepare_transport_stage1.sh` with `conda run python -m dust3r.transport.sample_scenes` and keep the same arguments.
 
-Both options select up to 16 pairs per scene (`--pairs-per-scene`), and default to an association tolerance of one fusion voxel in the dataset's depth units (`--association-tolerance` overrides it). Check the association statistics before training. The default cache directory is `caches/co3d_224`, the same root used in the training example below.
+Both options export every usable frame per selected scene and default to an association tolerance of one fusion voxel in the dataset's depth units (`--association-tolerance` overrides it). Check the association statistics before training. The default cache directory is `caches/co3d_224`, the same root used in the training example below.
 
 #### Optional catalog for custom pairs or supplied meshes
 
@@ -132,7 +134,7 @@ python -m dust3r.transport.sample_scenes registered_scenes.json --all --prepare-
 
 Rerun with the same settings but without `--prepare-only` to build the caches from those exports; add `--device cuda` to build on GPU. Add `--dry-run` to preview the scene IDs without writing files. If using supplied meshes, include the path to each already aligned mesh in the catalog.
 
-If the CO3D catalog has no prebuilt meshes, add `--from-depth`. In this mode `mesh` entries may be omitted; existing mesh paths are ignored and the `pairs` list determines which views contribute to each fused surface:
+If the CO3D catalog has no prebuilt meshes, add `--from-depth`. In this mode `mesh` entries may be omitted; existing mesh paths are ignored and the `pairs` list identifies the sequence whose usable frames contribute to the fused surface:
 
 ```bash
 python -m dust3r.transport.sample_scenes registered_scenes.json --all --from-depth --root "$DATA" --device cuda
@@ -157,7 +159,7 @@ Use the same preprocessed dataset for training. Preparation and training use res
 bash scripts/train_transport_stage1.sh caches/co3d_224 "${TRANSPORT_WEIGHT:?Set a validated transport weight}"
 ```
 
-This runs the original four-GPU, ten-epoch Stage 1 schedule and starts the auxiliary loss at epoch index `1`, after the first epoch. Results go to `checkpoints/dust3r_transport_224`. Set `NPROC_PER_NODE` to change the number of devices, or append `train.py` options such as `--transport_start_epoch 3`, `--pretrained <checkpoint>` or `--output_dir <run-directory>` to override launcher defaults. The original `1000 @ Co3d(...)` wrapper resamples pair indices each epoch, so monitor `transport_coverage`: a cache built for only a few views or scenes may cover few or none of the sampled pairs.
+This runs the original four-GPU, ten-epoch Stage 1 schedule and starts the auxiliary loss at epoch index `1`, after the first epoch. Results go to `checkpoints/dust3r_transport_224`. Set `NPROC_PER_NODE` to change the number of devices, or append `train.py` options such as `--transport_start_epoch 3`, `--pretrained <checkpoint>` or `--output_dir <run-directory>` to override launcher defaults. The original `1000 @ Co3d(...)` wrapper resamples pair indices each epoch, so monitor `transport_coverage` when only some scenes are cached.
 
 ### Other datasets and schedules
 

@@ -6,6 +6,8 @@ from pathlib import Path
 
 import numpy as np
 
+OBSERVATION_EXPORT_VERSION = 2
+
 
 def load_mesh(path):
     if path.suffix.lower() == '.npz':
@@ -31,8 +33,10 @@ def prepare_scene(mesh_path, output, dataset, pairs, scene, units, stride, max_c
         observations = {}
         source_scenes = set()
         measured = 0
-        for index in pairs:
-            for view in dataset[index]:
+        export_all = getattr(dataset, 'transport_observations', None)
+        groups = (export_all(pairs),) if export_all is not None else (dataset[index] for index in pairs)
+        for views in groups:
+            for view in views:
                 key = tuple(view[name] for name in ('dataset', 'label', 'instance'))
                 source_scene = view.get('scene')
                 if source_scene is None and mesh_path is None:
@@ -88,6 +92,7 @@ def prepare_scene(mesh_path, output, dataset, pairs, scene, units, stride, max_c
         np.savez(payload / 'mesh.npz', vertices=vertices, faces=faces)
         manifest = payload / 'scene.json'
         data = dict(scene=scene, units=units, mesh='mesh.npz', geometry=geometry,
+                    observation_export_version=OBSERVATION_EXPORT_VERSION,
                     observations=list(observations.values()))
         if source_scenes:
             data['source_scene'] = next(iter(source_scenes))

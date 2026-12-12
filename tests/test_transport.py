@@ -9,9 +9,11 @@ import numpy as np
 import torch
 
 from dust3r.inference import loss_of_one_batch
-from dust3r.transport.loss import TransportLoss, pair_residuals, sketch_energy
-from dust3r.transport.preprocess import Scene, build, main, normalize
-from dust3r.transport.render import Mesh, replay
+from dust3r.transport.derivatives import path_blocks
+from dust3r.transport.loss import TransportLoss, pair_residuals
+from dust3r.transport.preprocess import Scene, build, main
+from dust3r.transport.render import Mesh, replay, trace
+from dust3r.transport.sparse import SparseProduct, load_factor, sparse_energy
 from dust3r.transport.torch_mesh import TorchMesh
 from dust3r.transport.validate import validate
 
@@ -23,7 +25,7 @@ class TransportTest(unittest.TestCase):
         cls.addClassCleanup(temporary.cleanup)
         root = Path(temporary.name)
         cls.cache = root / 'cache'
-        vertices = np.array([[-2, -2, 2], [2, -2, 2], [2, 2, 2], [-2, 2, 2],
+        vertices = np.array([[-2.203125, -2, 2], [2, -2, 2], [2, 2, 2], [-2.203125, 2, 2],
                              [-3, -3, -1], [3, -3, -1], [3, 3, -1], [-3, 3, -1]], dtype=float)
         faces = np.array([[0, 2, 1], [0, 3, 2], [4, 5, 6], [4, 6, 7]])
         np.savez(root / 'mesh.npz', vertices=vertices, faces=faces)
@@ -32,47 +34,121 @@ class TransportTest(unittest.TestCase):
         # Keep measured rays away from triangle edges; depth associations still
         # include the whole observation, with vertices at four image corners.
         measurement = np.zeros((3, 3), dtype=bool)
-        measurement[1, 1] = True
+        measurement[1, 1:] = True
         cls.k[0, 2] += 0.1
         np.savez(root / 'camera.npz', camera_intrinsics=cls.k, camera_pose=np.eye(4),
                  depthmap=cls.depth, measurement_mask=measurement)
         manifest = root / 'scene.json'
         cls.manifest = manifest
         manifest.write_text(json.dumps(dict(scene='fixture', units='m', mesh='mesh.npz', observations=[
-            dict(file='camera.npz', key=['fixture', 'pair', i], measurement_weight=float(i == 'a'))
-            for i in ('a', 'b')])), encoding='utf-8')
+            dict(file='camera.npz', key=['fixture', 'pair', i], measurement_weight=weight)
+            for i, weight in (('a', 1), ('b', 3))])), encoding='utf-8')
         cls.scene = Scene(manifest)
-        cls.settings = dict(association_tolerance=0.21, samples=4, mode='constant', sh_degree=1, strength=1.,
-                            albedo=0.7, bounces=2, spp=8, replicates=1, probes=8, validation_probes=3,
-                            alpha=0., block_epsilon=0.01, storage='float32', seed=91)
+        cls.settings = dict(association_tolerance=0.21, mode='constant', sh_degree=1, strength=1.,
+                            albedo=0.7, bounces=2, spp=8, replicates=2, lights=3, validation_lights=2,
+                            block_epsilon=0.01, storage='float64', seed=91)
         cls.metadata = build(cls.scene, cls.cache, cls.settings)
 
-    def test_vjp_and_held_out_finite_differences(self):
+    def test_path_blocks_and_held_out_finite_differences(self):
         delta = np.random.default_rng(45).normal(size=self.scene.vertices.shape) * 0.01
         for mode in ('constant', 'directional', 'sh'):
-            settings = dict(self.settings, mode=mode)
-            probe = self.scene.probe(settings, seed=5)
-            vjp = self.scene.vjp(probe, settings)
-            rng = np.random.default_rng(probe['cotangent_seed'])
-            cotangent = 2 * rng.integers(2, size=1) - 1
-            central = 0.
-            step = 1e-4
-            for origin, rays, random in self.scene.path_samples(probe, settings):
-                paths, background = self.scene.trace(self.scene.mesh, probe, settings, origin, rays, random)
-                images = [replay(torch.from_numpy(self.scene.vertices + sign * step * delta), self.scene.mesh,
-                                 origin, rays, paths, background, settings['albedo']).numpy() for sign in (1, -1)]
-                central += (images[0] - images[1]) @ cotangent / (2 * step * settings['spp'])
-            self.assertAlmostEqual(central, float((delta * vjp).sum()), places=9, msg=mode)
+            settings = dict(self.settings, mode=mode, bounces=3)
+            for configuration in list(self.scene.configurations(settings, np.random.default_rng(5)))[:4]:
+                dense, frozen, central = self.configuration_jacobians(configuration, settings, delta)
+                np.testing.assert_allclose(dense, frozen, rtol=1e-10, atol=1e-12, err_msg=mode)
+                np.testing.assert_allclose(dense @ delta.ravel(), central, rtol=1e-6, atol=1e-10, err_msg=mode)
         report = validate(self.scene, self.metadata, delta, [1e-3])['results'][0]
         self.assertGreater(report['linear_change_rms'], 0)
         self.assertLess(report['central_difference_relative_error'], 1e-6)
 
-    def test_indirect_transport_changes_the_vjp(self):
-        probe = self.scene.probe(self.settings, seed=5)
-        direct = self.scene.vjp(probe, dict(self.settings, bounces=1))
-        indirect = self.scene.vjp(probe, self.settings)
-        self.assertGreater(np.linalg.norm(indirect[4:]), 0)
-        np.testing.assert_array_equal(direct[4:], 0.)
+    def configuration_jacobians(self, configuration, settings, delta):
+        scene = self.scene
+        verts = torch.from_numpy(scene.vertices)
+        delta = torch.as_tensor(delta)
+        n = scene.measurements[configuration['camera']]['pixels']
+        sample_count = settings['spp'] * settings['replicates']
+        analytic, frozen = np.zeros((2, n, len(verts), 3))
+        central = np.zeros(n)
+        step = 1e-4
+        for origin, rays, random in scene.path_samples(configuration, settings):
+            paths, background = scene.trace(scene.mesh, configuration, settings, origin, rays, random)
+            for rows, ids, blocks in path_blocks(scene.mesh, origin, rays, paths, settings['albedo'], 'cpu'):
+                np.add.at(analytic, (rows[:, None].numpy(), ids.numpy()), blocks.numpy() / sample_count)
+
+            def image(v):
+                return replay(v, scene.mesh, origin, rays, paths, background, settings['albedo'])
+
+            frozen += torch.autograd.functional.jacobian(image, verts).numpy() / sample_count
+            central += ((image(verts + step * delta) - image(verts - step * delta))
+                        / (2 * step * sample_count)).numpy()
+        return analytic.reshape(n, -1), frozen.reshape(n, -1), central
+
+    def test_full_weighted_cache_and_transpose_match_dense(self):
+        delta = torch.from_numpy(np.random.default_rng(54).normal(size=self.scene.vertices.shape)).requires_grad_()
+        dense = []
+        for config in self.metadata['configurations']:
+            _, frozen, _ = self.configuration_jacobians(config, self.settings, delta.detach().numpy())
+            dense.append(frozen * np.sqrt(config['weight'] / len(frozen)))
+        matrix = torch.from_numpy(np.concatenate(dense))
+        factor = load_factor(self.cache, self.metadata)
+        image = SparseProduct.apply(delta, factor)
+        expected = matrix @ delta.flatten()
+        torch.testing.assert_close(image, expected, atol=1e-12, rtol=1e-10)
+        torch.testing.assert_close(torch.autograd.grad(image.square().sum(), delta)[0].flatten(),
+                                   2 * matrix.T @ expected, atol=1e-12, rtol=1e-10)
+        self.assertEqual(len(factor[1]), int(matrix.reshape(len(matrix), -1, 3).ne(0).any(2).sum()))
+
+    def test_indirect_transport_changes_remote_vertex_derivatives(self):
+        config = self.metadata['configurations'][0]
+        def remote_blocks(bounces):
+            return [blocks[ids >= 4] for _, _, ids, blocks in
+                    self.scene.jacobian_chunks(config, dict(self.settings, bounces=bounces))]
+        self.assertEqual(sum(len(chunk) for chunk in remote_blocks(1)), 0)
+        self.assertGreater(sum(len(chunk) for chunk in remote_blocks(2)), 0)
+
+    def test_all_eligible_corner_observations_are_exported(self):
+        for record in self.metadata['observations']:
+            self.assertEqual(record['valid'], 9)
+            self.assertEqual(record['eligible'], 4)
+        with np.load(self.cache / 'associations.npz') as associations:
+            for index in range(2):
+                np.testing.assert_array_equal(associations[f'pixels_{index}'], [0, 2, 6, 8])
+
+    def test_association_not_capped_at_legacy_pixel_budget(self):
+        x, y = np.meshgrid(np.arange(18), np.arange(18))
+        vertices = np.stack((x, y, np.ones_like(x)), -1).reshape(-1, 3).astype(float)
+        a = np.arange(324).reshape(18, 18)[:-1, :-1].ravel()
+        faces = np.concatenate((np.stack((a, a + 18, a + 1), -1),
+                                np.stack((a + 1, a + 18, a + 19), -1)))
+        observation = self.scene.observations[0]
+        mask = np.ones((18, 18), dtype=bool)
+        with patch.multiple(observation, k=np.eye(3), valid=mask, depth=np.ones(mask.shape)):
+            record, pixels, ids, _ = observation.associate(Mesh(vertices, faces, 1e-7), 1e-5)
+        self.assertEqual(record['eligible'], 324)
+        np.testing.assert_array_equal(pixels, np.arange(324))
+        np.testing.assert_array_equal(ids, pixels)
+
+    def test_sh_complete_bands_and_dark_directional_rows(self):
+        settings = dict(self.settings, mode='sh')
+        configs = list(self.scene.configurations(settings, np.random.default_rng(2)))
+        self.assertEqual([(c['camera'], c['basis']) for c in configs],
+                         [(camera, basis) for camera in (0, 1) for basis in range(4)])
+        np.testing.assert_allclose([c['weight'] for c in configs], [1 / 16] * 4 + [3 / 16] * 4)
+        dark = dict(configs[0], directional=[0, 0, 1], basis=None)
+        rows = list(self.scene.jacobian_chunks(dark, dict(settings, bounces=1)))
+        self.assertEqual(sum(chunk[0] for chunk in rows), 2)
+        self.assertEqual(sum(len(chunk[2]) for chunk in rows), 0)
+
+    def test_reference_radiance_uses_single_escape_or_directional_connection(self):
+        vertices = self.scene.vertices[:4]
+        mesh = Mesh(vertices, self.scene.faces[:2], 1e-7)
+        origin = np.zeros(3)
+        rays = np.array([[0., 0., 1.], [1., 0., 0.]])
+        samples = np.random.default_rng(8).random((1, 2, 2))
+        for light, expected in ((None, [0.7, 1.]), (np.array([0., 0., -1.]), [0.7 / np.pi, 0.])):
+            paths, background = trace(mesh, origin, rays, samples, bounces=1, directional=light)
+            actual = replay(torch.from_numpy(vertices), mesh, origin, rays, paths, background, albedo=0.7)
+            np.testing.assert_allclose(actual, expected, rtol=1e-12)
 
     def test_scale_gauge_and_shared_vertex(self):
         pose = torch.eye(4, dtype=torch.double)
@@ -84,16 +160,14 @@ class TransportTest(unittest.TestCase):
         torch.testing.assert_close(pair_residuals(p, world, pose, valid), torch.zeros_like(p))
         world[0, 0] += 0.2
         residual = pair_residuals(p, world, pose, valid)
-        sketch = np.arange(12, dtype=float).reshape(2, 3, 2)
-        loss = sketch_energy(sketch, [0, 0], residual[:2])
-        expected = (residual[:2].mean(0) @ torch.from_numpy(sketch[0])).square().mean()
+        blocks = np.arange(12, dtype=float).reshape(4, 3)
+        factor = np.array([0, 2, 4]), np.array([0, 1, 0, 1]), blocks
+        loss = sparse_energy(factor, 2, np.array([0, 0]), residual[:2])
+        expected = (torch.from_numpy(blocks[::2]) @ residual[:2].mean(0)).square().sum()
         torch.testing.assert_close(loss, expected)
         loss.backward()
         self.assertAlmostEqual(float((p.grad * p.detach()).sum()), 0., places=12)
         torch.testing.assert_close(p.grad[2], torch.zeros_like(p.grad[2]))
-        whitened, _, _, diagnostic = normalize(sketch, alpha=1., epsilon=1e-8)
-        eig = np.linalg.eigvalsh(whitened @ whitened.transpose(0, 2, 1) / 2)
-        np.testing.assert_allclose(eig[:, 1:], diagnostic['h0'], rtol=5e-5)
 
     def test_bvh_returns_nearest_hit_and_keeps_ray_order(self):
         triangle = np.array([[-1., -1., 0.], [1., -1., 0.], [0., 1., 0.]])
@@ -118,16 +192,17 @@ class TransportTest(unittest.TestCase):
         with patch.object(scene, 'make_mesh', side_effect=lambda vertices: TorchMesh(
                 vertices, scene.faces, scene.mesh.ray_epsilon, device)):
             scene.mesh = scene.make_mesh(scene.vertices)
-            for mode in ('constant', 'directional', 'sh'):
-                settings = dict(self.settings, mode=mode)
-                probe = scene.probe(settings, seed=5)
-                np.testing.assert_allclose(scene.vjp(probe, settings), self.scene.vjp(probe, settings),
-                                           atol=1e-12, rtol=1e-10)
-
             output = self.cache.parent / 'tensor_cache'
-            metadata = build(scene, output, self.settings)
-            np.testing.assert_allclose(np.load(output / 'sketch.npy'), np.load(self.cache / 'sketch.npy'),
-                                       atol=1e-12, rtol=1e-6)
+            metadata = build(scene, output, dict(self.settings, storage='float32'))
+            for actual, expected in zip(load_factor(output, metadata), load_factor(self.cache, self.metadata)):
+                np.testing.assert_allclose(actual, expected, atol=1e-12, rtol=1e-6)
+            cpu_delta = torch.randn((len(scene.vertices), 3), dtype=torch.float32, requires_grad=True)
+            device_delta = cpu_delta.detach().to(device).requires_grad_()
+            expected = SparseProduct.apply(cpu_delta, load_factor(self.cache, self.metadata))
+            actual = SparseProduct.apply(device_delta, load_factor(output, metadata))
+            torch.testing.assert_close(actual.cpu(), expected)
+            torch.testing.assert_close(torch.autograd.grad(actual.square().sum(), device_delta)[0].cpu(),
+                                       torch.autograd.grad(expected.square().sum(), cpu_delta)[0])
             with np.load(output / 'associations.npz') as actual, np.load(self.cache / 'associations.npz') as expected:
                 for key in expected.files:
                     np.testing.assert_array_equal(actual[key], expected[key])

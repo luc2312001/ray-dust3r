@@ -15,6 +15,7 @@ import cv2
 import numpy as np
 
 from dust3r.datasets.base.base_stereo_view_dataset import BaseStereoViewDataset
+from dust3r.utils.geometry import depthmap_to_absolute_camera_coordinates
 from dust3r.utils.image import imread_cv2
 
 
@@ -62,6 +63,42 @@ class Co3d(BaseStereoViewDataset):
         depthmap = (depthmap.astype(np.float32) / 65535) * np.nan_to_num(input_metadata['maximum_depth'])
         return depthmap
 
+    def _load_observation(self, obj, instance, view_idx, resolution, rng, mask_bg):
+        impath = self._get_impath(obj, instance, view_idx)
+        metadata_path = self._get_metadatapath(obj, instance, view_idx)
+        with np.load(metadata_path) as input_metadata:
+            camera_pose = input_metadata['camera_pose'].astype(np.float32)
+            intrinsics = input_metadata['camera_intrinsics'].astype(np.float32)
+            depthmap = self._read_depthmap(self._get_depthpath(obj, instance, view_idx), input_metadata)
+        rgb_image = imread_cv2(impath)
+        if mask_bg:
+            maskmap = imread_cv2(self._get_maskpath(obj, instance, view_idx), cv2.IMREAD_UNCHANGED)
+            depthmap *= (maskmap.astype(np.float32) / 255.0) > 0.1
+        rgb_image, depthmap, intrinsics = self._crop_resize_if_necessary(
+            rgb_image, depthmap, intrinsics, resolution, rng=rng, info=impath)
+        return dict(img=rgb_image, depthmap=depthmap, camera_pose=camera_pose, camera_intrinsics=intrinsics,
+                    dataset=self.dataset_label, scene=f'{obj}/{instance}', label=osp.join(obj, instance),
+                    instance=osp.split(impath)[1])
+
+    def transport_observations(self, pairs):
+        """Export every usable frame of the sequence identified by the pairs."""
+        sequences = {index // len(self.combinations) for index in pairs}
+        if len(sequences) != 1:
+            raise ValueError('Transport reference observations must belong to a single CO3D sequence')
+        resolution, = self._resolutions
+        if resolution[0] != resolution[1] or self.aug_crop or self.mask_bg == 'rand':
+            raise ValueError('CO3D transport export needs a square resolution and fixed crop/background settings')
+        obj, instance = self.scene_list[next(iter(sequences))]
+        for frame in self.scenes[obj, instance]:
+            view = self._load_observation(obj, instance, frame, resolution, None, self.mask_bg)
+            points, mask = depthmap_to_absolute_camera_coordinates(**view)
+            mask &= np.isfinite(points).all(axis=-1)
+            if mask.any():
+                view['valid_mask'] = mask
+                view['true_shape'] = view['depthmap'].shape
+                del view['img']
+                yield view
+
     def _get_views(self, idx, resolution, rng):
         # choose a scene
         obj, instance = self.scene_list[idx // len(self.combinations)]
@@ -92,50 +129,15 @@ class Co3d(BaseStereoViewDataset):
                         im_idx = tentative_im_idx
                         break
 
-            view_idx = image_pool[im_idx]
-
-            impath = self._get_impath(obj, instance, view_idx)
-            depthpath = self._get_depthpath(obj, instance, view_idx)
-
-            # load camera params
-            metadata_path = self._get_metadatapath(obj, instance, view_idx)
-            input_metadata = np.load(metadata_path)
-            camera_pose = input_metadata['camera_pose'].astype(np.float32)
-            intrinsics = input_metadata['camera_intrinsics'].astype(np.float32)
-
-            # load image and depth
-            rgb_image = imread_cv2(impath)
-            depthmap = self._read_depthmap(depthpath, input_metadata)
-
-            if mask_bg:
-                # load object mask
-                maskpath = self._get_maskpath(obj, instance, view_idx)
-                maskmap = imread_cv2(maskpath, cv2.IMREAD_UNCHANGED).astype(np.float32)
-                maskmap = (maskmap / 255.0) > 0.1
-
-                # update the depthmap with mask
-                depthmap *= maskmap
-
-            rgb_image, depthmap, intrinsics = self._crop_resize_if_necessary(
-                rgb_image, depthmap, intrinsics, resolution, rng=rng, info=impath)
-
-            num_valid = (depthmap > 0.0).sum()
+            view = self._load_observation(obj, instance, image_pool[im_idx], resolution, rng, mask_bg)
+            num_valid = (view['depthmap'] > 0.0).sum()
             if num_valid == 0:
                 # problem, invalidate image and retry
                 self.invalidate[obj, instance][resolution][im_idx] = True
                 imgs_idxs.append(im_idx)
                 continue
 
-            views.append(dict(
-                img=rgb_image,
-                depthmap=depthmap,
-                camera_pose=camera_pose,
-                camera_intrinsics=intrinsics,
-                dataset=self.dataset_label,
-                scene=f'{obj}/{instance}',
-                label=osp.join(obj, instance),
-                instance=osp.split(impath)[1],
-            ))
+            views.append(view)
         return views
 
 

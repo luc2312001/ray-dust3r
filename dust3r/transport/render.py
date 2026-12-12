@@ -154,8 +154,8 @@ class Bounce:
     energy: np.ndarray
 
 
-def trace(mesh, origin, rays, random, bounces, directional=None, basis=None, strength=1.):
-    """Trace one path per sensor sample, with next-event estimation at every hit.
+def trace(mesh, origin, rays, random, bounces, directional=None, basis=None, strength=1., statistics=None):
+    """Trace one path per sensor sample with directional NEE or environment escape.
 
     Secondary rays are cosine sampled, then converted to reference area samples
     for replay. Their reference area PDF is held fixed; replay moves the sampled
@@ -168,12 +168,15 @@ def trace(mesh, origin, rays, random, bounces, directional=None, basis=None, str
     parent = xp.empty(0, dtype=xp.int64, **opts)
     paths = []
     background = xp.zeros(len(rays), dtype=rays.dtype, **opts)
+    face, distance, bary = mesh.intersect(origins, direction)
+    if directional is None:
+        misses = face == -1
+        background[misses] = strength * environment(rays[misses], basis)
     for depth in range(bounces):
-        face, distance, bary = mesh.intersect(origins, direction)
-        if depth == 0 and directional is None:
-            misses = face == -1
-            background[misses] = strength * environment(rays[misses], basis)
-        hits = flat_indices((face >= 0) & ((-direction * mesh.normal[face]).sum(-1) > GRAZING))
+        incidence = (-direction * mesh.normal[face]).sum(-1)
+        hits = flat_indices((face >= 0) & (incidence > GRAZING))
+        if statistics is not None:
+            statistics['rejected_backfaces'] += ((face >= 0) & (incidence <= 0)).sum()
         if not len(hits):
             break
         pixels, face, bary = pixels[hits], face[hits], bary[hits]
@@ -185,31 +188,44 @@ def trace(mesh, origin, rays, random, bounces, directional=None, basis=None, str
             cosine_out = (parent_normal[hits] * direction).sum(-1)
             cosine_in = (-normal * direction).sum(-1)
             area_pdf = cosine_out * cosine_in / (np.pi * distance ** 2)
-            if (area_pdf <= 0).any():
-                raise ValueError('Degenerate secondary path PDF')
+            if (~xp.isfinite(area_pdf) | (area_pdf <= 0)).any():
+                raise ValueError('Invalid secondary area PDF; inspect grazing or near-contact geometry')
+            if statistics is not None:
+                statistics['finite_segments'] += len(hits)
+                statistics['min_segment_length'] = xp.minimum(statistics['min_segment_length'], distance.min())
+                cosine = xp.minimum(cosine_out.min(), cosine_in.min())
+                statistics['min_segment_cosine'] = xp.minimum(statistics['min_segment_cosine'], cosine)
             parent = hits
+        next_direction = next_hit = None
+        if directional is None or depth + 1 < bounces:
+            next_direction = cosine_hemisphere(random[depth, pixels], normal)
+            next_hit = mesh.intersect(points, next_direction)
         if directional is None:
-            light = sphere(random[depth, 0, pixels])
-            energy = (4 * np.pi * strength) * environment(light, basis)
+            lit = flat_indices(next_hit[0] == -1)
+            light = next_direction[lit]
+            angular_pdf = (normal[lit] * light).sum(-1) / np.pi
+            if (~xp.isfinite(angular_pdf) | (angular_pdf <= 0)).any():
+                raise ValueError('Invalid terminal solid-angle PDF; inspect grazing directions')
+            energy = strength * environment(light, basis) / angular_pdf
         else:
-            light = xp.broadcast_to(directional, points.shape)
-            energy = xp.full((len(points),), strength, dtype=rays.dtype, **opts)
-        lit = flat_indices((normal * light).sum(-1) > GRAZING)
-        blockers, _, _ = mesh.intersect(points[lit], light[lit])
-        lit = lit[blockers == -1]
-        paths.append(Bounce(pixels, face, bary, parent, area_pdf, lit, light[lit], energy[lit]))
+            lit = flat_indices((normal * directional).sum(-1) > 0)
+            light = xp.broadcast_to(directional, (len(lit), 3))
+            blockers, _, _ = mesh.intersect(points[lit], light)
+            visible = blockers == -1
+            lit, light = lit[visible], light[visible]
+            energy = xp.full((len(lit),), strength, dtype=rays.dtype, **opts)
+        paths.append(Bounce(pixels, face, bary, parent, area_pdf, lit, light, energy))
+        if next_hit is None:
+            break
+        face, distance, bary = next_hit
         origins = points
         parent_normal = normal
-        direction = cosine_hemisphere(random[depth, 1, pixels], normal)
+        direction = next_direction
     return paths, background
 
 
 def replay(vertices, mesh, origin, rays, paths, background, albedo):
-    """Linear radiance with fixed hit IDs, incidence support and shadow masks.
-
-    PyTorch differentiates only the smooth normal, intersection, exchange,
-    and surface-area algebra below. It never differentiates the ray tracer.
-    """
+    """Frozen linear radiance; independent reference for derivative checks."""
     def fixed(value):
         return torch.as_tensor(value, dtype=vertices.dtype, device=vertices.device)
 
@@ -232,14 +248,14 @@ def replay(vertices, mesh, origin, rays, paths, background, albedo):
             delta = point - last_point[bounce.parent]
             distance = torch.linalg.vector_norm(delta, dim=-1)
             direction = delta / distance[:, None]
-            cos_out = (last_normal[bounce.parent] * direction).sum(-1)
-            cos_in = (-normal * direction).sum(-1)
+            cos_out = (last_normal[bounce.parent] * direction).sum(-1).clip(min=0)
+            cos_in = (-normal * direction).sum(-1).abs()
             exchange = cos_out * cos_in / distance.square()
             jacobian = area2 / fixed(mesh.area2[bounce.face])
             throughput = last_throughput[bounce.parent] * brdf * exchange * jacobian / fixed(bounce.area_pdf)
         last_point, last_normal, last_throughput = point, normal, throughput
         lit = bounce.lit
-        direct = brdf * (normal[lit] * fixed(bounce.light)).sum(-1) * fixed(bounce.energy)
+        direct = brdf * (normal[lit] * fixed(bounce.light)).sum(-1).clip(min=0) * fixed(bounce.energy)
         pixels = torch.as_tensor(bounce.pixels[lit], device=vertices.device)
         image = image.index_add(0, pixels, throughput[lit] * direct)
     return image

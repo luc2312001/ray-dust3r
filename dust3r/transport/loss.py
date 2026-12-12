@@ -1,4 +1,4 @@
-"""Pairwise pullback of offline vertex-space sketches, with no renderer imports."""
+"""Pairwise pullback of the full offline sparse Jacobian, without rendering."""
 
 import json
 import math
@@ -9,6 +9,7 @@ import numpy as np
 import torch
 
 from . import CACHE_VERSION
+from .sparse import load_factor, sparse_energy
 
 
 def pair_residuals(predicted, target_world, camera_pose, valid):
@@ -22,18 +23,6 @@ def pair_residuals(predicted, target_world, camera_pose, valid):
     predicted_scale = predicted.norm(dim=-1).sum() / count
     scale = target_scale / predicted_scale.clamp_min(1e-8)
     return (scale * predicted) @ rotation.T - displacement
-
-
-def sketch_energy(sketch, vertex_ids, residuals):
-    """Average observations of shared vertices, then gather only their columns."""
-    vertices, inverse, counts = np.unique(vertex_ids, return_inverse=True, return_counts=True)
-    device = residuals.device
-    average = residuals.new_zeros((len(vertices), 3)).index_add(
-        0, torch.as_tensor(inverse, device=device), residuals)
-    average = average / torch.as_tensor(counts, device=device)[:, None]
-    columns = torch.as_tensor(sketch[vertices], dtype=residuals.dtype, device=device)
-    projected = average.flatten() @ columns.flatten(0, 1)
-    return projected.square().mean()
 
 
 class TransportLoss:
@@ -54,7 +43,7 @@ class TransportLoss:
         for path in paths:
             metadata = json.loads(path.read_text(encoding='utf-8'))
             if metadata['version'] != CACHE_VERSION:
-                raise ValueError(f'Unsupported transport cache version in {path}')
+                raise ValueError(f'Unsupported transport cache version in {path}; rebuild the full sparse cache')
             self.scenes[path.parent] = metadata
             for index, observation in enumerate(metadata['observations']):
                 key = tuple(observation['key'])
@@ -65,12 +54,10 @@ class TransportLoss:
             raise ValueError(f'No transport cache observations under {root}')
         self._load = lru_cache(maxsize=8)(self._load)
 
-    @staticmethod
-    def _load(path):
+    def _load(self, path):
         with np.load(path / 'associations.npz', allow_pickle=False) as data:
             associations = dict(data)
-        sketch = np.load(path / 'sketch.npy', mmap_mode='r', allow_pickle=False)
-        return associations, sketch
+        return associations, load_factor(path, self.scenes[path])
 
     def __call__(self, view1, view2, pred1, pred2):
         views = view1, view2
@@ -88,7 +75,7 @@ class TransportLoss:
         for i, first, second in matches:
             path = first[0]
             scene_length = self.scenes[path]['scene_length']
-            associations, sketch = self._load(path)
+            associations, factor = self._load(path)
             predicted, target, masks, selected, ids = [], [], [], [], []
             for view, prediction, camera, (_, index, record) in zip(views, predictions, camera_data, (first, second)):
                 shape_matches = list(camera['true_shape'][i]) == record['shape']
@@ -101,8 +88,10 @@ class TransportLoss:
                 mask = view['valid_mask'][i].flatten()
                 pixels = torch.as_tensor(associations[f'pixels_{index}'], device=points.device)
                 expected = torch.as_tensor(associations[f'points_{index}'], dtype=points.dtype, device=points.device)
-                checks.append((mask[pixels] & torch.isclose(points[pixels], expected, rtol=2e-6,
-                                                           atol=scene_length * 1e-5).all(-1)).all())
+                expected_mask = np.unpackbits(associations[f'valid_{index}'], count=mask.numel())
+                same_mask = (mask == torch.as_tensor(expected_mask, device=mask.device)).all()
+                same_points = torch.isclose(points[pixels], expected, rtol=2e-6, atol=scene_length * 1e-5).all()
+                checks.append(same_mask & same_points)
                 predicted.append(prediction[i].reshape(-1, 3))
                 target.append(points)
                 masks.append(mask)
@@ -110,7 +99,7 @@ class TransportLoss:
                 ids.append(associations[f'ids_{index}'])
             if not any(len(item) for item in ids):
                 continue
-            # Include unsampled valid points in the scale and optional gate.
+            # Association eligibility does not restrict the scale or optional gate.
             mask = torch.cat(masks)
             flat_pixels = torch.cat((selected[0], selected[1] + masks[0].numel()))
             residual = pair_residuals(torch.cat(predicted), torch.cat(target), view1['camera_pose'][i].float(), mask)
@@ -118,12 +107,13 @@ class TransportLoss:
             if self.gate_tau is not None:
                 rmse = (residual.detach().square().sum() / mask.sum().clamp_min(1)).sqrt() / scene_length
                 gate = (1 + (rmse / self.gate_tau).pow(self.gate_power)).reciprocal()
-            energy = sketch_energy(sketch, np.concatenate(ids), residual[flat_pixels])
+            energy = sparse_energy(factor, self.scenes[path]['factor']['vertices'],
+                                   np.concatenate(ids), residual[flat_pixels])
             gates.append(gate)
             losses.append(gate * energy)
 
         if checks and not torch.stack(checks).all():
-            raise ValueError('Transport sample depth/validity differs from the reference crop')
+            raise ValueError('Transport associated depth/validity differs from the reference crop')
         batch_size = len(predictions[0])
         loss = torch.stack(losses).sum() / batch_size if losses else zero
         return self.weight * loss, dict(transport_loss=float(loss.detach()),

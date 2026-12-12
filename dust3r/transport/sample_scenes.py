@@ -10,6 +10,10 @@ import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from . import CACHE_VERSION
+from .prepare import OBSERVATION_EXPORT_VERSION
+from .sparse import FACTOR_FILES
+
 
 DEFAULT_SCENE_FRACTION = 0.10
 
@@ -76,8 +80,8 @@ def co3d_for_preparation(root):
     return Co3d(ROOT=root, split='train', resolution=224, seed=1, aug_crop=False, mask_bg=True)
 
 
-def discover_jobs(root, pairs_per_scene, association_tolerance):
-    """Spread the selected pair indices across each CO3D sequence's frame range."""
+def discover_jobs(root, association_tolerance):
+    """Use one pair index as a stable identifier for each CO3D sequence."""
     dataset = co3d_for_preparation(root)
     pairs_per_sequence = len(dataset.combinations)
     jobs = []
@@ -85,16 +89,10 @@ def discover_jobs(root, pairs_per_scene, association_tolerance):
         frame_count = len(dataset.scenes[category, sequence])
         if frame_count < 2:
             continue
-        candidates = [i for i, (_, second) in enumerate(dataset.combinations) if second < frame_count]
-        if not candidates:
-            # CO3D clamps pair endpoints for sequences shorter than its minimum pair gap.
-            candidates = list(range(pairs_per_sequence))
-        count = min(pairs_per_scene, len(candidates))
-        offsets = [(2 * i + 1) * len(candidates) // (2 * count) for i in range(count)]
         slug = re.sub(r'[^A-Za-z0-9_.-]', '-', f'{category}-{sequence}')
         jobs.append(dict(scene=f'co3d-{index:05d}-{slug}', source_scene=f'{category}/{sequence}',
                          units='dataset_units', association_tolerance=association_tolerance,
-                         pairs=[index * pairs_per_sequence + candidates[offset] for offset in offsets]))
+                         pairs=[index * pairs_per_sequence]))
     if not jobs:
         raise ValueError('No CO3D training sequences with at least two frames were found')
     return jobs
@@ -122,7 +120,8 @@ def run(jobs, args):
     settings = dict(dataset_root=str(args.root.resolve()), scene_root=str(args.scene_root.resolve()),
                     mode=args.mode, seed=args.seed, count=args.count, jobs=jobs,
                     measurement_cameras=args.measurement_cameras, measurement_stride=args.measurement_stride,
-                    probes=args.probes, spp=args.spp, replicates=args.replicates, bounces=args.bounces)
+                    cache_version=CACHE_VERSION, lights=args.lights, illumination=args.illumination,
+                    sh_degree=args.sh_degree, spp=args.spp, replicates=args.replicates, bounces=args.bounces)
     if args.from_depth:
         settings['geometry'] = dict(method='depth_tsdf', voxel_size=args.voxel_size)
     if plan_path.exists():
@@ -146,19 +145,18 @@ def run(jobs, args):
         cache_dir = args.cache_root / scene
         manifest = scene_dir / 'scene.json'
         if not args.prepare_only and all(
-                (cache_dir / name).is_file() for name in ('metadata.json', 'sketch.npy', 'associations.npz')):
+                (cache_dir / name).is_file() for name in ('metadata.json', 'associations.npz', *FACTOR_FILES)):
+            if json.loads((cache_dir / 'metadata.json').read_text(encoding='utf-8'))['version'] != CACHE_VERSION:
+                raise ValueError(f'{scene}: use a new cache root for the full sparse format')
             print(f'{scene}: cache already built', flush=True)
             continue
-        if args.from_depth and manifest.is_file():
-            from .fusion import FUSION_VERSION
-
-            geometry = json.loads(manifest.read_text(encoding='utf-8')).get('geometry', {})
-            if geometry.get('method') == 'depth_tsdf' and geometry.get('version', 1) < FUSION_VERSION:
-                # Keep the old export intact. Resume an unfinished cache from a
-                # versioned export with the current fusion algorithm instead.
-                scene_dir = scene_dir.with_name(f'{scene}.tsdf-v{FUSION_VERSION}')
+        if manifest.is_file():
+            exported = json.loads(manifest.read_text(encoding='utf-8'))
+            if exported.get('observation_export_version', 1) < OBSERVATION_EXPORT_VERSION:
+                # Legacy CO3D exports contain only a subset of frames.
+                scene_dir = scene_dir.with_name(f'{scene}.observations-v{OBSERVATION_EXPORT_VERSION}')
                 manifest = scene_dir / 'scene.json'
-                print(f'{scene}: replacing legacy fusion for this cache; original export kept', flush=True)
+                print(f'{scene}: exporting full observations; original export kept', flush=True)
         if not manifest.is_file():
             if args.from_depth:
                 mesh_options = [str(scene_dir), '--from-depth']
@@ -187,7 +185,8 @@ def run(jobs, args):
             print(f'{scene}: using association tolerance {tolerance:g} (one fusion voxel)', flush=True)
         subprocess.run(command + ['build', str(manifest), str(cache_dir), '--device', args.device,
                                   '--association-tolerance', str(tolerance),
-                                  '--probes', str(args.probes), '--spp', str(args.spp),
+                                  '--lights', str(args.lights), '--mode', args.illumination,
+                                  '--sh-degree', str(args.sh_degree), '--spp', str(args.spp),
                                   '--replicates', str(args.replicates), '--bounces', str(args.bounces)], check=True)
 
 
@@ -207,7 +206,6 @@ def main(argv=None):
     parser.add_argument('--prepare-only', action='store_true', help='export scenes without building caches')
     parser.add_argument('--from-depth', action='store_true', help='fuse the selected depths instead of using catalog meshes')
     parser.add_argument('--voxel-size', type=float, help='fusion voxel size in scene units (default: longest extent / 128)')
-    parser.add_argument('--pairs-per-scene', type=int, help='pair budget for discovered scenes (default: 16)')
     parser.add_argument('--association-tolerance', type=float,
                         help='override the association tolerance (default for discovered scenes: one fusion voxel)')
     parser.add_argument('--device', choices=['cpu', 'cuda'], default='cpu')
@@ -216,7 +214,9 @@ def main(argv=None):
     parser.add_argument('--cache-root', type=Path, default=Path('caches/co3d_224'))
     parser.add_argument('--measurement-cameras', type=int, default=2)
     parser.add_argument('--measurement-stride', type=int, default=8)
-    parser.add_argument('--probes', type=int, default=16)
+    parser.add_argument('--lights', type=int, default=16, help='IID directional lights per measurement camera')
+    parser.add_argument('--illumination', choices=['directional', 'sh'], default='directional')
+    parser.add_argument('--sh-degree', type=int, choices=[0, 1, 2], default=1)
     parser.add_argument('--spp', type=int, default=8)
     parser.add_argument('--replicates', type=int, default=2)
     parser.add_argument('--bounces', type=int, default=2)
@@ -230,10 +230,8 @@ def main(argv=None):
             raise ValueError('--mode all cannot be combined with --count or --fraction')
         if args.fraction is not None and not 0 < args.fraction <= 1:
             raise ValueError('--fraction must be greater than 0 and at most 1')
-        if min(args.measurement_cameras, args.measurement_stride, args.probes, args.spp, args.replicates, args.bounces) < 1:
+        if min(args.measurement_cameras, args.measurement_stride, args.lights, args.spp, args.replicates, args.bounces) < 1:
             raise ValueError('Measurement and rendering counts must be positive')
-        if args.pairs_per_scene is not None and (args.catalog is not None or args.pairs_per_scene < 1):
-            raise ValueError('--pairs-per-scene must be positive and used without a catalog')
         tolerance = args.association_tolerance
         if tolerance is not None and (not math.isfinite(tolerance) or tolerance <= 0):
             raise ValueError('--association-tolerance must be positive and finite')
@@ -243,7 +241,7 @@ def main(argv=None):
         if args.catalog is None:
             if args.mode == 'weighted':
                 raise ValueError('--mode weighted requires a catalog with scene weights')
-            catalog = discover_jobs(args.root, args.pairs_per_scene or 16, tolerance)
+            catalog = discover_jobs(args.root, tolerance)
         else:
             catalog = load_catalog(args.catalog, from_depth=args.from_depth)
             if tolerance is not None:
