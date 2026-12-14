@@ -15,7 +15,7 @@ import json
 import os
 import os.path as osp
 from concurrent.futures import ThreadPoolExecutor
-from functools import partial
+from functools import lru_cache, partial
 
 import PIL.Image
 import numpy as np
@@ -97,11 +97,15 @@ def get_set_list(category_dir, split, is_single_sequence_subset=False):
     return sequences_all
 
 
+def frame_mask_path(filepath):
+    return filepath.replace("images", "masks").replace(".jpg", ".png")
+
+
 def preprocess_frame(job, *, co3d_dir, output_dir, img_size, frame_data_by_sequence):
     seq_name, frame_number, filepath = job
     frame = frame_data_by_sequence[seq_name][frame_number]
     depth_path = frame["depth"]["path"]
-    mask_path = filepath.replace("images", "masks").replace(".jpg", ".png")
+    mask_path = frame_mask_path(filepath)
     assert frame["depth"]["scale_adjustment"] == 1.0
     camera_intrinsics, camera_pose = camera_parameters(frame["viewpoint"], frame["image"]["size"])
 
@@ -162,8 +166,14 @@ def prepare_sequences(category, co3d_dir, output_dir, img_size, split, min_quali
         raise ValueError("workers must be at least 1")
     rng = random.Random(seed)
     category_dir = osp.join(co3d_dir, category)
-    sequences_all = get_set_list(category_dir, split, is_single_sequence_subset)
-    sequences_numbers = sorted(set(seq_name for seq_name, _, _ in sequences_all))
+    if not osp.isdir(category_dir):
+        return {}
+    with os.scandir(category_dir) as entries:
+        local_sequences = {entry.name for entry in entries if entry.is_dir()}
+    sequences_all = [tuple(job) for job in get_set_list(category_dir, split, is_single_sequence_subset)
+                     if job[0] in local_sequences]
+    if not sequences_all:
+        return {}
 
     frame_file = osp.join(category_dir, "frame_annotations.jgz")
     sequence_file = osp.join(category_dir, "sequence_annotations.jgz")
@@ -176,7 +186,40 @@ def prepare_sequences(category, co3d_dir, output_dir, img_size, split, min_quali
         if seq_data["viewpoint_quality_score"] > min_quality:
             good_quality_sequences.add(seq_data["sequence_name"])
 
-    sequences_numbers = [seq_name for seq_name in sequences_numbers if seq_name in good_quality_sequences]
+    candidates = {seq_name for seq_name, _, _ in sequences_all if seq_name in good_quality_sequences}
+    if not candidates:
+        return {}
+
+    with gzip.open(frame_file, "r") as fin:
+        frame_data = json.load(fin)
+    frame_data_processed = {}
+    for frame in frame_data:
+        seq_name = frame["sequence_name"]
+        if seq_name in candidates:
+            frame_data_processed.setdefault(seq_name, {})[frame["frame_number"]] = frame
+    del frame_data
+
+    @lru_cache(maxsize=None)
+    def available_files(directory):
+        try:
+            with os.scandir(osp.join(co3d_dir, directory)) as entries:
+                return {entry.name for entry in entries if entry.is_file() and entry.stat().st_size > 0}
+        except (FileNotFoundError, NotADirectoryError):
+            return set()
+
+    # Only sample sequences with at least one locally usable frame in this split.
+    available_jobs = set()
+    for job in dict.fromkeys(sequences_all):
+        seq_name, frame_number, filepath = job
+        frame = frame_data_processed.get(seq_name, {}).get(frame_number)
+        depth = frame.get("depth") if frame else None
+        if not depth:
+            continue
+        paths = (filepath, frame_mask_path(filepath), depth["path"])
+        if all(filename in available_files(directory) for directory, filename in map(osp.split, paths)):
+            available_jobs.add(job)
+
+    sequences_numbers = sorted({seq_name for seq_name, _, _ in available_jobs})
     if len(sequences_numbers) < max_num_sequences_per_object:
         selected_sequences_numbers = sequences_numbers
     else:
@@ -186,22 +229,14 @@ def prepare_sequences(category, co3d_dir, output_dir, img_size, split, min_quali
     if not selected_sequences_numbers_dict:
         return selected_sequences_numbers_dict
 
-    with gzip.open(frame_file, "r") as fin:
-        frame_data = json.load(fin)
-    frame_data_processed = {}
-    for frame in frame_data:
-        seq_name = frame["sequence_name"]
-        if seq_name in selected_sequences_numbers_dict:
-            frame_data_processed.setdefault(seq_name, {})[frame["frame_number"]] = frame
-    del frame_data
-
     jobs = []
-    for seq_name, frame_number, filepath in sequences_all:
-        if seq_name not in selected_sequences_numbers_dict:
+    for job in sequences_all:
+        seq_name, _, filepath = job
+        if seq_name not in selected_sequences_numbers_dict or job not in available_jobs:
             continue
         frame_idx = int(filepath.split('/')[-1][5:-4])
         selected_sequences_numbers_dict[seq_name].append(frame_idx)
-        jobs.append((seq_name, frame_number, filepath))
+        jobs.append(job)
 
     # Set lists may include the same frame more than once. Keep the manifest
     # unchanged, but don't let multiple workers write the same frame.
@@ -226,6 +261,8 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.workers < 1:
         parser.error("--workers must be at least 1")
+    if not osp.isdir(args.co3d_dir):
+        parser.error(f"CO3D directory does not exist or is inaccessible: {args.co3d_dir}")
     assert args.co3d_dir != args.output_dir
     if args.category is None:
         if args.single_sequence_subset:
