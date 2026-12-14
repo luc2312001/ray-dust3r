@@ -1,10 +1,11 @@
-"""Preprocess DL3DV-10K NeRF exports or undistorted COLMAP dense workspaces."""
+"""Materialize RGB, camera calibration and available depth for DL3DV scenes."""
 
 import argparse
 import json
 import os
-from functools import partial
+from hashlib import sha256
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 import numpy as np
 
@@ -75,21 +76,78 @@ def colmap_frames(scene):
     return frames
 
 
-def load_scene(scene, *, pair_stride):
+def load_scene(scene):
     frames = nerf_frames(scene) if (scene / "transforms.json").is_file() else colmap_frames(scene)
-    first = np.arange(max(0, len(frames) - pair_stride), dtype=np.int32)
-    return frames, np.column_stack((first, first + pair_stride))
+    return frames, None
 
 
-def preprocess(root, output_dir, split, *, image_size=512, workers=os.cpu_count() or 1,
+def write_sequence_splits(index, *, preserve_existing=False, depth_only=False):
+    """Record disjoint sequence splits using scene-local processed frame IDs."""
+    with np.load(index, allow_pickle=False) as data:
+        scenes = data["scenes"]
+        counts = np.bincount(data["scene_ids"], minlength=len(scenes))
+        if depth_only:
+            depths = data["depths"]
+    splits = {"train": {}, "val": {}, "test": {}}
+    preserved = {}
+    if preserve_existing:
+        for split in splits:
+            manifest = index.with_name(f"selected_seqs_{split}.json")
+            if manifest.is_file():
+                preserved[split] = json.loads(manifest.read_text(encoding="utf-8"))
+    assigned = set().union(*preserved.values())
+    for scene, count in zip(scenes, counts):
+        if scene in assigned:
+            continue
+        bucket = int.from_bytes(sha256(scene.encode("utf-8")).digest()[:8], "big") % 10
+        split = "train" if bucket < 8 else "val" if bucket == 8 else "test"
+        splits[split][str(scene)] = list(range(count))
+    splits.update(preserved)
+    if depth_only:
+        starts = dict(zip(scenes, np.cumsum(counts) - counts))
+        frame_counts = dict(zip(scenes, counts))
+        for split, sequences in splits.items():
+            filtered = {}
+            removed_frames = 0
+            for scene, frames in sequences.items():
+                folder = index.parent / scene
+                kept = []
+                for frame in frames:
+                    if scene in starts and 0 <= frame < frame_counts[scene]:
+                        depth = depths[starts[scene] + frame]
+                        if depth and (folder / depth).is_file():
+                            kept.append(frame)
+                if kept:
+                    filtered[scene] = kept
+                removed_frames += len(frames) - len(kept)
+            splits[split] = filtered
+            print(f"{split}: removed {len(sequences) - len(filtered)} sequences "
+                  f"and {removed_frames} frames without indexed depth files")
+    for split, sequences in splits.items():
+        if split in preserved and sequences == preserved[split]:
+            continue
+        destination = index.with_name(f"selected_seqs_{split}.json")
+        stream = NamedTemporaryFile(mode="w", encoding="utf-8", dir=index.parent, delete=False)
+        temporary = Path(stream.name)
+        try:
+            with stream:
+                json.dump(sequences, stream)
+            temporary.replace(destination)
+        finally:
+            temporary.unlink(missing_ok=True)
+    print("Sequence splits: " + ", ".join(
+        f"{name}={len(sequences)}" for name, sequences in splits.items()))
+
+
+def preprocess(root, output_dir, *, image_size=512, workers=os.cpu_count() or 1,
                pair_stride=1, require_depth=False, max_scenes=None):
     root, output = Path(root).resolve(), Path(output_dir).resolve()
     if output == root or root in output.parents:
         raise ValueError("Output must be outside the raw dataset")
     if pair_stride < 1:
         raise ValueError("pair_stride must be positive")
-    if split not in ("train", "val", "test") or (max_scenes is not None and max_scenes < 1):
-        raise ValueError("Use train, val, or test and a positive max_scenes")
+    if max_scenes is not None and max_scenes < 1:
+        raise ValueError("max_scenes must be positive")
     candidates = []
     for directory, children, files in os.walk(root):
         if "transforms.json" in files or ("sparse" in children and "images" in children):
@@ -98,22 +156,30 @@ def preprocess(root, output_dir, split, *, image_size=512, workers=os.cpu_count(
         else:
             children[:] = [child for child in children if not child.startswith(".")]
     scenes = [(p.relative_to(root).as_posix() if p != root else p.name, p) for p in sorted(candidates)]
-    return prepare_dataset(scenes[:max_scenes], partial(load_scene, pair_stride=pair_stride), output / split,
-                           image_size=image_size, workers=workers, require_depth=require_depth)
+    index = prepare_dataset(scenes[:max_scenes], load_scene, output, image_size=image_size,
+                            workers=workers, require_depth=require_depth, frame_stride=pair_stride)
+    write_sequence_splits(index)
+    return index
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--dl3dv_dir", required=True)
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--dl3dv_dir")
+    source.add_argument("--refresh-depth-splits", action="store_true",
+                        help="Filter existing splits in --output_dir to frames with indexed depth files.")
     parser.add_argument("--output_dir", default="data/dl3dv_processed")
-    parser.add_argument("--split", default="train", choices=("train", "val", "test"))
     parser.add_argument("--img_size", type=int, default=512)
     parser.add_argument("--workers", type=int, default=os.cpu_count() or 1)
     parser.add_argument("--pair-stride", type=int, default=1)
     parser.add_argument("--require-depth", action="store_true")
     parser.add_argument("--max-scenes", type=int, help="Process only the first N scenes for a smoke test.")
-    args = parser.parse_args()
-    preprocess(args.dl3dv_dir, args.output_dir, args.split, image_size=args.img_size, workers=args.workers,
+    args = parser.parse_args(argv)
+    if args.refresh_depth_splits:
+        write_sequence_splits(Path(args.output_dir) / "all_metadata.npz",
+                              preserve_existing=True, depth_only=True)
+        return
+    preprocess(args.dl3dv_dir, args.output_dir, image_size=args.img_size, workers=args.workers,
                pair_stride=args.pair_stride, require_depth=args.require_depth, max_scenes=args.max_scenes)
 
 

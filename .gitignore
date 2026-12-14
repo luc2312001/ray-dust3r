@@ -134,6 +134,12 @@ dmypy.json
 # Pyre type checker
 .pyre/
 
+# misc
+
+.vscode/
+.claude/
+.codex/
+
 # metrics result
 
 evaluation/runs/

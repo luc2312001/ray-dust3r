@@ -28,10 +28,24 @@ def test_dl3dv_nerf_export_uses_pyramid_intrinsics_and_pose(tmp_path):
         frames=frames,
     )), encoding="utf-8")
     output = tmp_path / "processed"
-    index = preprocess_dl3dv.preprocess(root, output, "train", image_size=32, pair_stride=2)
+    index = preprocess_dl3dv.preprocess(root, output, image_size=32, pair_stride=2)
+    assert index == output / "all_metadata.npz"
     with np.load(index) as data:
-        np.testing.assert_array_equal(data["pairs"], [[0, 1]])
+        assert "pairs" not in data.files
+        assert len(data["images"]) == 3
         np.testing.assert_allclose(data["intrinsics"][0], [[32, 0, 15.5], [0, 24, 11.5], [0, 0, 1]])
+    processed = output / "1K" / "capture"
+    assert len(list((processed / "rgb").glob("*.jpg"))) == 3
+    camera = processed / "cam" / "000001.npz"
+    with np.load(camera) as data:
+        assert data["pose"][0, 3] == 2
+    stamp = camera.stat().st_mtime_ns
+    preprocess_dl3dv.preprocess(root, output, image_size=32, pair_stride=2)
+    assert camera.stat().st_mtime_ns == stamp
+    camera.unlink()
+    preprocess_dl3dv.preprocess(root, output, image_size=32, pair_stride=2)
+    assert camera.is_file()
+    root.rename(tmp_path / "raw_unavailable")
     dataset = DL3DV(ROOT=output, resolution=(32, 24))
     assert len(dataset) == 1
     first, last = dataset[0]
@@ -57,12 +71,37 @@ def test_dl3dv_dense_colmap_reads_geometric_depth(tmp_path):
             stream.write(b"32&24&1&")
             np.full((24, 32), 2.5, dtype="<f4").tofile(stream)
     output = tmp_path / "processed"
-    preprocess_dl3dv.preprocess(tmp_path / "raw", output, "train", image_size=32, require_depth=True)
+    preprocess_dl3dv.preprocess(tmp_path / "raw", output, image_size=32, require_depth=True)
     dataset = DL3DV(ROOT=output, resolution=(32, 24))
     first, second = dataset[0]
     assert first["has_depth"]
     np.testing.assert_allclose(first["depthmap"], 2.5)
     np.testing.assert_allclose(second["camera_pose"][:3, 3], [-1, 0, 0])
+
+
+def test_dl3dv_loader_splits_one_processed_root_by_capture(tmp_path):
+    scenes = np.array([f"scene-{i}" for i in range(100)])
+    scene_ids = np.repeat(np.arange(len(scenes)), 2)
+    np.savez(tmp_path / "all_metadata.npz", scenes=scenes, scene_ids=scene_ids, pair_stride=1,
+             images=["a", "b"] * len(scenes), depths=[""] * len(scene_ids),
+             instances=["a", "b"] * len(scenes), intrinsics=np.zeros((len(scene_ids), 3, 3)),
+             poses=np.zeros((len(scene_ids), 4, 4)))
+    preprocess_dl3dv.write_sequence_splits(tmp_path / "all_metadata.npz")
+    full = DL3DV(ROOT=tmp_path, resolution=32)
+    assert len(full) == len(scenes)
+    subsets = []
+    for split in ("train", "val", "test"):
+        dataset = DL3DV(ROOT=tmp_path, split=split, resolution=32)
+        ids = dataset.scene_ids[dataset.pairs]
+        assert len(ids) and np.all(ids[:, 0] == ids[:, 1])
+        subsets.extend(ids[:, 0])
+    assert sorted(subsets) == list(range(len(scenes)))
+    manifest = tmp_path / "selected_seqs_val.json"
+    selected = json.loads(manifest.read_text())
+    scene = next(iter(selected))
+    assert selected[scene] == [0, 1]
+    manifest.write_text(json.dumps({scene: [0]}))
+    assert len(DL3DV(ROOT=tmp_path, split="val", resolution=32)) == 0
 
 
 def make_mapfree_scene(root, split, scene_name):
@@ -107,3 +146,30 @@ def test_mapfree_colmap_only_has_actionable_error(tmp_path):
     (tmp_path / "colmap" / "s00000" / "seq0").mkdir(parents=True)
     with pytest.raises(ValueError, match="COLMAP archive does not contain"):
         preprocess_mapfree.preprocess(tmp_path, tmp_path.parent / "processed", "train")
+
+
+@pytest.mark.parametrize("link_depth", [False, True])
+def test_mapfree_external_mickey_depth(tmp_path, link_depth):
+    raw = tmp_path / "raw"
+    scene = "s00000"
+    make_mapfree_scene(raw, "val", scene)
+    source = raw / "val" / scene
+    poses = source / "poses.txt"
+    ref, query4, query9, unposed = poses.read_text().splitlines()
+    poses.write_text("\n".join((ref, query9, unposed, query4)))
+
+    depth_root = tmp_path / "depth" / "val"
+    for path in source.glob("*/*.dptkitti.png"):
+        destination = depth_root / scene / path.parent.name / path.name.replace("dptkitti", "mickey")
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        path.rename(destination)
+
+    output = tmp_path / "processed"
+    preprocess_mapfree.preprocess(raw, output, "val", image_size=32, workers=1, require_depth=True,
+                                  depth_root=depth_root.parent,
+                                  link_depth=link_depth)
+    dataset = MapFree(ROOT=output / "val", split="val", resolution=(32, 24))
+    assert len(dataset) == 2
+    views = dataset[0]
+    assert views[1]["instance"] == "seq1/frame_00004.jpg"
+    np.testing.assert_allclose(views[1]["depthmap"], 1.75)

@@ -343,23 +343,25 @@ Links:
 #### Dynamic Replica
 
 The [DynamicStereo release](https://github.com/facebookresearch/dynamic_stereo#dataset)
-provides synchronized left/right RGB, depth, and camera annotations. Build a
-DUSt3R stereo index with:
+provides synchronized left/right RGB, depth, and camera annotations. Create
+processed train, validation, and test splits with:
 
 ```bash
-python datasets_preprocess/preprocess_dynamic_replica.py --dynamic_replica_dir /path/to/dynamic_replica --split train
+python datasets_preprocess/preprocess_dynamic_replica.py --dynamic_replica_dir /path/to/dynamic_replica --splits train valid test
 ```
 
-For the local left-camera-only validation subset, use consecutive frames instead:
+For the local left-camera-only validation subset, the default mode uses consecutive
+frames and warns that depth is missing. Use `--require-depth` if you need supervision:
 
 ```powershell
-python datasets_preprocess/preprocess_dynamic_replica.py --dynamic_replica_dir D:/Dataset/dynamicreplica --split valid --pair-mode temporal --allow-missing-depth
+python datasets_preprocess/preprocess_dynamic_replica.py --dynamic_replica_dir D:/Dataset/dynamicreplica --split valid
 ```
 
 Load the result with `DynamicReplica(ROOT='data/dynamic_replica_processed', split='valid', resolution=(512, 288))`.
-The index keeps RGB and depth files in place. If the assets move, pass
-`RAW_ROOT` pointing to the extracted split directory (for example, `valid/`).
-Views indexed without depth return an empty validity mask and are not suitable
+The processed split is self-contained: it stores copied RGB, decoded metric
+depth, OpenCV camera metadata, and available flow under each sequence and camera.
+The adapter forms pairs from the processed frames. Views without depth return
+an empty validity mask and are not suitable
 for depth-supervised training.
 
 #### DL3DV-10K and Map-free Relocalization
@@ -370,20 +372,29 @@ where they use workers; pass `--workers 1` for serial processing. No CUT3R
 checkout or pair download is needed.
 
 ```powershell
-python datasets_preprocess/preprocess_dl3dv.py --dl3dv_dir E:/Dataset/dl3dv --split train
+python datasets_preprocess/preprocess_dl3dv.py --dl3dv_dir E:/Dataset/dl3dv/1K
 python datasets_preprocess/preprocess_mapfree.py --mapfree_dir D:/Dataset/val --split val
 ```
 
 - **[DL3DV-10K](https://github.com/DL3DV-10K/Dataset):** accepts NeRF
   `transforms.json` scenes (including `images_8`) and undistorted COLMAP dense
   workspaces with geometric depth. The latter use the optional `pycolmap`
-  package. `--split` labels the supplied input; pass separate source sets if
-  you need disjoint training and validation. Pairs stay within each capture.
+  package. Preprocessing writes one self-contained dataset: each processed
+  capture contains `rgb/`, `cam/`, and any available `depth/`.
+  Preprocessing writes CO3D-style `selected_seqs_train.json`,
+  `selected_seqs_val.json`, and `selected_seqs_test.json`, listing the frame
+  IDs for each capture in disjoint subsets (approximately 80/10/10).
+  Select one in the loader, or omit `split` to load all captures.
+  Completed captures are reused when rerunning with the same settings. The
+  adapter forms pairs within each capture from the saved frame order.
 - **[Map-free Relocalization](https://nianticspatial.com/research/map-free/dataset):**
   requires the extracted RGB split with `intrinsics.txt` and `poses.txt`.
   Training uses `overlaps.npz`; validation pairs the reference with posed
   queries. Test ground-truth poses are withheld. If installed, choose estimated
   millimeter depth with `--depth-suffix dptkitti` (or another suffix).
+  For a separate MiCKEY depth download, point `--depth-root` at its validation directory.
+  `--depth-root` defaults to the `mickey` suffix; use `--link-depth` to keep
+  the PNGs at their original paths instead of writing local depth arrays.
   The separate COLMAP archive alone does not provide the required RGB inputs.
 
 Use `DL3DV(ROOT='data/dl3dv_processed', split='train', resolution=(512, 288))`

@@ -85,14 +85,39 @@ def relative_asset(name):
     return path
 
 
-def write_scene(job, *, loader, output, image_size, require_depth):
+def write_scene(job, *, loader, output, image_size, require_depth, frame_stride=None,
+                link_depth=False):
     scene, source = job
-    frames, pairs = loader(source)
-    if not len(pairs):
-        return scene, None
-    used = np.unique(pairs)
     destination = output / scene
-    destination.mkdir(parents=True, exist_ok=True)
+    manifest = destination / "scene_metadata.npz"
+    if frame_stride is not None:
+        transforms = source / "transforms.json"
+        stamp = (transforms if transforms.is_file() else source / "sparse").stat().st_mtime_ns
+        settings = np.array([str(source), str(image_size), str(require_depth), str(stamp)])
+        if manifest.is_file():
+            with np.load(manifest, allow_pickle=False) as data:
+                if "settings" in data and np.array_equal(data["settings"], settings):
+                    cached = {key: data[key] for key in data.files}
+                    required = set(cached["images"]) | set(cached["depths"]) - {""}
+                    required.update(f"cam/{Path(name).stem}.npz" for name in cached["images"])
+                    existing = {f"{folder}/{path.name}" for folder in ("rgb", "depth", "cam")
+                                if (destination / folder).is_dir()
+                                for path in (destination / folder).iterdir()}
+                    if required <= existing:
+                        return scene, cached
+    frames, pairs = loader(source)
+    if frame_stride is None:
+        if not len(pairs):
+            return scene, None
+        used = np.unique(pairs)
+        destination.mkdir(parents=True, exist_ok=True)
+    else:
+        if not frames:
+            return scene, None
+        used = range(len(frames))
+        manifest.unlink(missing_ok=True)
+        for directory in ("rgb", "depth", "cam"):
+            (destination / directory).mkdir(parents=True, exist_ok=True)
 
     @lru_cache(maxsize=2)
     def rectification(size, target, intrinsic_values, distortion, fisheye, has_depth):
@@ -114,7 +139,7 @@ def write_scene(job, *, loader, output, image_size, require_depth):
             raise FileNotFoundError(f"No depth for {frame.image}")
         with Image.open(frame.image) as src:
             image = src.convert("RGB")
-        depth = read_depth(frame.depth, frame.depth_scale) if frame.depth is not None else None
+        depth = read_depth(frame.depth, frame.depth_scale) if frame.depth is not None and not link_depth else None
         if depth is not None and depth.shape != image.size[::-1]:
             depth = cv2.resize(depth, image.size, interpolation=cv2.INTER_NEAREST)
         size = image.size
@@ -131,15 +156,17 @@ def write_scene(job, *, loader, output, image_size, require_depth):
             target = (image_size, 1) if image.width >= image.height else (1, image_size)
             image, depth, K = rescale_image_depthmap(image, depth, K, target, force=False)
         tag = f"{frame_index:06d}"
-        image_name = tag + ".jpg"
+        image_name = ("rgb/" if frame_stride is not None else "") + tag + ".jpg"
         image.save(destination / image_name, quality=90)
-        depth_name = ""
+        depth_name = str(frame.depth.resolve()) if link_depth and frame.depth is not None else ""
         if depth is not None:
             if not depth.flags.writeable:
                 depth = depth.copy()
             depth[~np.isfinite(depth) | (depth <= 0)] = 0
-            depth_name = tag + ".npy"
+            depth_name = ("depth/" if frame_stride is not None else "") + tag + ".npy"
             np.save(destination / depth_name, depth)
+        if frame_stride is not None:
+            np.savez(destination / "cam" / (tag + ".npz"), intrinsic=K, pose=frame.pose)
         images.append(image_name)
         depths.append(depth_name)
         intrinsics.append(K)
@@ -148,22 +175,32 @@ def write_scene(job, *, loader, output, image_size, require_depth):
 
     metadata = dict(images=np.array(images), depths=np.array(depths),
                     instances=np.array(instances),
-                    intrinsics=np.asarray(intrinsics, dtype=np.float32), poses=np.asarray(poses, dtype=np.float32),
-                    pairs=np.searchsorted(used, pairs).astype(np.int32))
-    atomic_savez(destination / "scene_metadata.npz", **metadata)
+                    intrinsics=np.asarray(intrinsics, dtype=np.float32), poses=np.asarray(poses, dtype=np.float32))
+    if frame_stride is None:
+        metadata["pairs"] = np.searchsorted(used, pairs).astype(np.int32)
+    else:
+        metadata["settings"] = settings
+    atomic_savez(manifest, **metadata)
     return scene, metadata
 
 
-def prepare_dataset(scenes, loader, output, *, image_size, workers, require_depth=False):
+def prepare_dataset(scenes, loader, output, *, image_size, workers, require_depth=False, frame_stride=None,
+                    link_depth=False):
     if workers < 1 or image_size < 1:
         raise ValueError("workers and img_size must be positive")
     if not scenes:
         raise ValueError("No matching input scenes found")
     output.mkdir(parents=True, exist_ok=True)
-    process = partial(write_scene, loader=loader, output=output, image_size=image_size, require_depth=require_depth)
+    process = partial(write_scene, loader=loader, output=output, image_size=image_size,
+                      require_depth=require_depth, frame_stride=frame_stride, link_depth=link_depth)
     results = parallel_threads(process, scenes, workers=min(workers, len(scenes)), front_num=0, desc="Scenes")
     names, scene_ids = [], []
-    arrays = {key: [] for key in ("images", "depths", "intrinsics", "poses", "pairs", "instances")}
+    arrays = {key: [] for key in ("images", "depths", "intrinsics", "poses", "instances")}
+    options = {}
+    if frame_stride is None:
+        arrays["pairs"] = []
+    else:
+        options["pair_stride"] = frame_stride
     offset = 0
     for scene, data in results:
         if data is None:
@@ -175,11 +212,10 @@ def prepare_dataset(scenes, loader, output, *, image_size, workers, require_dept
             arrays[key].append(data[key] + offset if key == "pairs" else data[key])
         offset += count
     if not names:
-        raise ValueError("No valid pairs were found in the selected scenes")
+        raise ValueError("No usable frames were found in the selected scenes")
     index = output / "all_metadata.npz"
     atomic_savez(index, scenes=np.array(names), scene_ids=np.concatenate(scene_ids),
-                 **{key: np.concatenate(value) for key, value in arrays.items()})
+                 **options, **{key: np.concatenate(value) for key, value in arrays.items()})
     depth_count = sum(np.count_nonzero(depths) for depths in arrays["depths"])
-    print(f"{len(names)} scenes, {offset} views ({depth_count} with depth), "
-          f"{sum(map(len, arrays['pairs']))} pairs -> {index}")
+    print(f"{len(names)} scenes, {offset} views ({depth_count} with depth) -> {index}")
     return index

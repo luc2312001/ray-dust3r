@@ -63,6 +63,12 @@ def test_stereo_index_and_adapter(tmp_path):
     make_split(raw, {"scene": [2, 0, 1]})
     output = tmp_path / "processed"
     main(["--dynamic_replica_dir", str(raw), "--output_dir", str(output), "--split", "valid"])
+    raw.rename(tmp_path / "raw_unavailable")
+    processed = output / "valid" / "scene" / "left"
+    assert (processed / "rgb" / "000000.png").is_file()
+    assert (processed / "depth" / "000000.npy").is_file()
+    with np.load(processed / "cam" / "000000.npz") as camera:
+        assert camera["pose"].shape == (4, 4)
     dataset = DynamicReplica(ROOT=output, split="val", resolution=(32, 24))
     assert len(dataset) == 3
     left, right = dataset[0]
@@ -109,3 +115,52 @@ def test_serial_and_threaded_indices_match(tmp_path, pair_mode):
         assert expected.files == actual.files
         for key in expected.files:
             np.testing.assert_array_equal(expected[key], actual[key])
+
+
+@pytest.mark.parametrize("mode_args", [[], ["--pair-mode", "temporal"]])
+def test_cli_accepts_left_only_export_without_depth(tmp_path, mode_args):
+    raw = tmp_path / "raw"
+    make_split(raw, {"a": [0, 1]}, missing_right=True, missing_depth=True)
+    output = tmp_path / "processed"
+    args = ["--dynamic_replica_dir", str(raw), "--output_dir", str(output), *mode_args]
+    with pytest.warns(UserWarning, match="lack depth"):
+        main(args)
+    with np.load(output / "valid" / "all_metadata.npz") as data:
+        assert data["pair_mode"].item() == "temporal"
+        assert "pairs" not in data.files
+        assert (data["depth_paths"] == "").all()
+    dataset = DynamicReplica(ROOT=output, split="valid", resolution=(16, 12))
+    assert len(dataset) == 1
+    with pytest.raises(FileNotFoundError, match="Missing depth"):
+        main([*args, "--require-depth"])
+
+
+def test_materializes_optional_flow(tmp_path):
+    raw = tmp_path / "raw"
+    source = make_split(raw, {"scene": [0]})
+    annotations = source / "frame_annotations_valid.jgz"
+    with gzip.open(annotations, "rt", encoding="utf-8") as stream:
+        records = json.load(stream)
+    for field in ("flow_forward", "flow_forward_mask"):
+        records[0][field] = {"path": field + ".png"}
+        Image.fromarray(np.full((24, 32), 17, dtype=np.uint8)).save(source / (field + ".png"))
+    with gzip.open(annotations, "wt", encoding="utf-8") as stream:
+        json.dump(records, stream)
+    output = tmp_path / "processed"
+    preprocess_split(raw, output, "valid", workers=2)
+    with np.load(output / "valid" / "scene" / records[0]["camera_name"] / "flow_forward" / "000000.npz") as flow:
+        np.testing.assert_array_equal(flow["flow"], np.full((24, 32), 17, dtype=np.uint8))
+        np.testing.assert_array_equal(flow["mask"], flow["flow"])
+
+
+def test_materializes_train_validation_and_test_separately(tmp_path):
+    raw = tmp_path / "raw"
+    output = tmp_path / "processed"
+    for split in ("train", "valid", "test"):
+        source = make_split(raw / split, {"scene": [0]})
+        (source / "frame_annotations_valid.jgz").rename(source / f"frame_annotations_{split}.jgz")
+    main(["--dynamic_replica_dir", str(raw), "--output_dir", str(output),
+          "--splits", "train", "valid", "test", "--workers", "2"])
+    for split in ("train", "val", "test"):
+        dataset = DynamicReplica(ROOT=output, split=split, resolution=(32, 24))
+        assert len(dataset) == 1 and dataset[0][0]["has_depth"]

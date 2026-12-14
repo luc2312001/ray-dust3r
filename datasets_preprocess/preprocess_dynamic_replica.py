@@ -1,20 +1,26 @@
 #!/usr/bin/env python3
-"""Build a DUSt3R pair index from the official Dynamic Replica annotations.
+"""Materialize Dynamic Replica RGB, metric depth, camera and optional flow.
 
-Reference: https://github.com/facebookresearch/dynamic_stereo
-RGB and packed depth stay in the source dataset; the index stores camera geometry
-and relative asset paths instead of duplicating images.
+Layout follows CUT3R: split/sequence/camera/{rgb,depth,cam,flow_forward,flow_backward}.
+The split manifest catalogs processed frames; it does not reference raw files or define pairs.
 """
 
 import argparse
 import gzip
 import json
 import os
+import shutil
+import warnings
 from concurrent.futures import ThreadPoolExecutor
+from functools import partial
+from itertools import islice
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
+import cv2
 import numpy as np
+from PIL import Image
+from tqdm import tqdm
 
 
 SPLITS = ("train", "valid", "test")
@@ -89,11 +95,55 @@ def inventory_files(directories, workers):
         return dict(pool.map(scan, directories))
 
 
+def write_frame(job, *, source, output):
+    scene, number, camera, record, image, depth, scale, intrinsics, pose = job
+    folder = output / scene / camera
+    stem = f"{number:06d}"
+    rgb_path = folder / "rgb" / (stem + image.suffix.lower())
+    shutil.copyfile(source / image, rgb_path)
+
+    depth_name = ""
+    if depth is not None:
+        with Image.open(source / depth) as packed:
+            values = np.asarray(packed, dtype=np.uint16).view(np.float16).astype(np.float32)
+        if values.shape != tuple(record["image"]["size"]):
+            raise ValueError(f"Depth dimensions do not match annotated RGB dimensions: {source / depth}")
+        values *= scale
+        values[~np.isfinite(values) | (values <= 0)] = 0
+        depth_path = folder / "depth" / (stem + ".npy")
+        np.save(depth_path, values, allow_pickle=False)
+        depth_name = depth_path.relative_to(output).as_posix()
+
+    for field in ("flow_forward", "flow_backward"):
+        info = record.get(field) or {}
+        if not info.get("path"):
+            continue
+        path = source / asset_path(info["path"])
+        if not path.is_file():
+            continue
+        flow = cv2.imdecode(np.fromfile(path, dtype=np.uint8), cv2.IMREAD_UNCHANGED)
+        if flow is None:
+            raise ValueError(f"Could not decode flow: {path}")
+        arrays = {"flow": flow}
+        mask = (record.get(field + "_mask") or {}).get("path")
+        if mask:
+            mask_path = source / asset_path(mask)
+            if mask_path.is_file():
+                arrays["mask"] = cv2.imdecode(np.fromfile(mask_path, dtype=np.uint8), cv2.IMREAD_UNCHANGED)
+                if arrays["mask"] is None:
+                    raise ValueError(f"Could not decode flow mask: {mask_path}")
+        np.savez(folder / field / (stem + ".npz"), **arrays)
+    timestamp = record.get("frame_timestamp")
+    np.savez(folder / "cam" / (stem + ".npz"), intrinsics=intrinsics, pose=pose,
+             frame_number=number, timestamp=number if timestamp is None else timestamp)
+    return rgb_path.relative_to(output).as_posix(), depth_name
+
+
 def preprocess_split(raw_root, output_dir, split, *, pair_mode="stereo", allow_missing_depth=False,
                      workers=os.cpu_count() or 1):
     if workers < 1:
         raise ValueError("workers must be positive")
-    if split not in SPLITS or pair_mode not in ("stereo", "temporal"):
+    if split not in SPLITS or pair_mode not in ("auto", "stereo", "temporal"):
         raise ValueError(f"Unsupported split or pair mode: {split!r}, {pair_mode!r}")
     annotations = find_annotations(Path(raw_root).resolve(), split)
     source_dir = annotations.parent
@@ -119,37 +169,36 @@ def preprocess_split(raw_root, output_dir, split, *, pair_mode="stereo", allow_m
 
     files = inventory_files(directories, workers)
     frames = {}
+    first_missing_rgb = None
     for key, (record, image, depth) in annotated.items():
         if os.path.normcase(image.name) not in files[source_dir / image.parent]:
-            if pair_mode == "temporal":
-                continue
-            raise FileNotFoundError(f"Missing RGB file {source_dir / image}. "
-                                    "For a left-camera-only export, use --pair-mode temporal.")
+            if first_missing_rgb is None:
+                first_missing_rgb = source_dir / image
+            continue
         frames[key] = record, image, depth
 
-    pair_keys = []
-    for scene, number, camera in sorted(frames):
-        first = scene, number, camera
-        if pair_mode == "stereo":
-            if camera != "left":
-                if (scene, number, "left") not in frames:
-                    raise ValueError(f"Missing left camera for {scene}, frame {number}")
-                continue
-            second = scene, number, "right"
-            if second not in frames:
-                raise ValueError(f"Missing right camera for {scene}, frame {number}")
-        else:
-            second = scene, number + 1, camera
-            if second not in frames:
-                continue
-        pair_keys.append((first, second))
-    if not pair_keys:
-        raise ValueError(f"No {pair_mode} pairs found in {annotations}")
+    if pair_mode == "auto":
+        complete_stereo = first_missing_rgb is None and all(
+            (scene, number, "right" if camera == "left" else "left") in frames
+            for scene, number, camera in frames)
+        pair_mode = "stereo" if complete_stereo else "temporal"
+        if not complete_stereo:
+            warnings.warn("Incomplete stereo RGB; using consecutive frames from each available camera.")
+    if pair_mode == "stereo" and first_missing_rgb is not None:
+        raise FileNotFoundError(f"Missing RGB file {first_missing_rgb}. Use --pair-mode auto or temporal.")
+    if allow_missing_depth is None:
+        allow_missing_depth = pair_mode == "temporal"
 
-    keys = sorted({key for pair in pair_keys for key in pair})
-    frame_indices = {key: index for index, key in enumerate(keys)}
-    image_paths, depth_paths, depth_scales, viewpoints, image_sizes = [], [], [], [], []
-    for key in keys:
+    if not frames:
+        raise ValueError(f"No available RGB frames in {annotations}")
+    keys = sorted(frames)
+    depths, depth_scales, viewpoints, image_sizes = [], [], [], []
+    for scene, number, camera in keys:
+        key = scene, number, camera
+        if pair_mode == "stereo":
+            other = "right" if camera == "left" else "left"
+            if (scene, number, other) not in frames:
+                raise ValueError(f"Missing {other} camera for {scene}, frame {number}")
         record, image, depth = frames[key]
         if depth is None or os.path.normcase(depth.name) not in files[source_dir / depth.parent]:
             if not allow_missing_depth:
@@ -158,51 +207,78 @@ def preprocess_split(raw_root, output_dir, split, *, pair_mode="stereo", allow_m
         scale = float(record["depth"].get("scale_adjustment", 1.0)) if depth is not None else 1.0
         if not np.isfinite(scale) or scale <= 0:
             raise ValueError(f"Invalid depth scale for {image}: {scale}")
-        image_paths.append(image.as_posix())
-        depth_paths.append(depth.as_posix() if depth is not None else "")
+        depths.append(depth)
         depth_scales.append(scale)
         viewpoints.append(record["viewpoint"])
         image_sizes.append(record["image"]["size"])
     intrinsics, poses = batch_camera_parameters(viewpoints, image_sizes)
 
-    output = Path(output_dir) / f"dynamic_replica_{split}.npz"
-    output.parent.mkdir(parents=True, exist_ok=True)
+    split_dir = Path(output_dir).resolve() / split
+    if split_dir == source_dir or source_dir in split_dir.parents:
+        raise ValueError("Processed output must not be inside the raw split")
+    for scene, camera in sorted({(scene, camera) for scene, _, camera in keys}):
+        if len(asset_path(scene).parts) != 1:
+            raise ValueError(f"Expected a single sequence name, got {scene!r}")
+        for field in ("rgb", "depth", "cam", "flow_forward", "flow_backward"):
+            (split_dir / scene / camera / field).mkdir(parents=True, exist_ok=True)
+    jobs = ((*key, *frames[key][:2], depth, scale, K, pose)
+            for key, depth, scale, K, pose in zip(keys, depths, depth_scales, intrinsics, poses))
+    write = partial(write_frame, source=source_dir, output=split_dir)
+    if workers == 1:
+        paths = list(tqdm(map(write, jobs), total=len(keys), desc=split))
+    else:
+        concurrency = min(workers, len(keys))
+        paths = []
+        with ThreadPoolExecutor(max_workers=concurrency) as pool, tqdm(total=len(keys), desc=split) as progress:
+            while batch := list(islice(jobs, concurrency * 8)):
+                for result in pool.map(write, batch):
+                    paths.append(result)
+                    progress.update()
+    image_paths, depth_paths = zip(*paths)
+    output = split_dir / "all_metadata.npz"
     with NamedTemporaryFile(dir=output.parent, suffix=".npz", delete=False) as stream:
         temporary = Path(stream.name)
     try:
         np.savez(
-            temporary, source_dir=str(source_dir), pair_mode=pair_mode,
-            pairs=np.array([[frame_indices[a], frame_indices[b]] for a, b in pair_keys], dtype=np.int32),
+            temporary, pair_mode=pair_mode,
             sequences=np.array([key[0] for key in keys]),
             frame_numbers=np.array([key[1] for key in keys], dtype=np.int32),
             cameras=np.array([key[2] for key in keys]),
             image_paths=np.array(image_paths), depth_paths=np.array(depth_paths),
-            depth_scales=np.array(depth_scales, dtype=np.float32),
             intrinsics=intrinsics, poses=poses,
         )
         temporary.replace(output)
     finally:
         temporary.unlink(missing_ok=True)
 
-    print(f"{split}: {len(pair_keys)} {pair_mode} pairs, {len(keys)} views "
-          f"({sum(not path for path in depth_paths)} without depth) -> {output}")
+    missing_depth_count = depth_paths.count("")
+    if missing_depth_count:
+        warnings.warn(f"{missing_depth_count} processed views lack depth and cannot provide depth supervision.")
+    print(f"{split}: {len(keys)} processed views, {pair_mode} sampling "
+          f"({missing_depth_count} without depth) -> {output}")
     return output
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--dynamic_replica_dir", required=True)
-    parser.add_argument("--output_dir", default="data/dynamic_replica_processed")
-    parser.add_argument("--split", choices=SPLITS, default="valid")
+    parser.add_argument("--dynamic_replica_dir", "--root_dir", required=True)
+    parser.add_argument("--output_dir", "--out_dir", default="data/dynamic_replica_processed")
+    splits = parser.add_mutually_exclusive_group()
+    splits.add_argument("--split", choices=SPLITS)
+    splits.add_argument("--splits", nargs="+", choices=SPLITS)
     parser.add_argument("--workers", type=int, default=os.cpu_count() or 1,
                         help="Filesystem workers (default: %(default)s; 1 = serial).")
-    parser.add_argument("--pair-mode", choices=("stereo", "temporal"), default="stereo",
-                        help="Temporal mode pairs consecutive available frames from the same camera.")
-    parser.add_argument("--allow-missing-depth", action="store_true",
-                        help="Index RGB/pose-only views with no valid depth supervision.")
+    parser.add_argument("--pair-mode", choices=("auto", "stereo", "temporal"), default="auto",
+                        help="Auto uses stereo when complete, otherwise consecutive same-camera frames.")
+    depth_options = parser.add_mutually_exclusive_group()
+    depth_options.add_argument("--allow-missing-depth", action="store_true", default=None,
+                               help="Allow RGB/pose-only views (default in temporal mode).")
+    depth_options.add_argument("--require-depth", action="store_false", dest="allow_missing_depth",
+                               help="Fail if any selected view lacks depth.")
     args = parser.parse_args(argv)
-    preprocess_split(args.dynamic_replica_dir, args.output_dir, args.split,
-                     pair_mode=args.pair_mode, allow_missing_depth=args.allow_missing_depth, workers=args.workers)
+    for split in dict.fromkeys(args.splits or [args.split or "valid"]):
+        preprocess_split(args.dynamic_replica_dir, args.output_dir, split, pair_mode=args.pair_mode,
+                         allow_missing_depth=args.allow_missing_depth, workers=args.workers)
 
 
 if __name__ == "__main__":
