@@ -48,6 +48,5 @@ class PosedPairs(BaseStereoViewDataset):
                 image, depth, self.intrinsics[frame], resolution, rng, info=self.images[frame])
             views.append(dict(img=image, depthmap=depth, camera_intrinsics=intrinsics,
                               camera_pose=self.poses[frame].copy(), dataset=type(self).__name__,
-                              scene=scene, label=scene, instance=str(self.instances[frame]),
-                              has_depth=bool(depth_name)))
+                              scene=scene, label=scene, instance=str(self.instances[frame])))
         return views
