@@ -234,7 +234,8 @@ class Regr3D (Criterion, MultiLoss):
         # loss on gt2 side
         l2 = self.criterion(pred_pts2[mask2], gt_pts2[mask2])
         self_name = type(self).__name__
-        details = {self_name + '_pts3d_1': float(l1.mean()), self_name + '_pts3d_2': float(l2.mean())}
+        details = {self_name + '_pts3d_1': float(l1.mean()) if l1.numel() else 0.,
+                   self_name + '_pts3d_2': float(l2.mean()) if l2.numel() else 0.}
         return Sum((l1, mask1), (l2, mask2)), (details | monitoring)
 
 
@@ -276,8 +277,8 @@ class ConfLoss (MultiLoss):
         conf_loss2 = loss2 * conf2 - self.alpha * log_conf2
 
         # average + nan protection (in case of no valid pixels at all)
-        conf_loss1 = conf_loss1.mean() if conf_loss1.numel() > 0 else 0
-        conf_loss2 = conf_loss2.mean() if conf_loss2.numel() > 0 else 0
+        conf_loss1 = conf_loss1.mean() if conf_loss1.numel() else conf_loss1.sum()
+        conf_loss2 = conf_loss2.mean() if conf_loss2.numel() else conf_loss2.sum()
 
         return conf_loss1 + conf_loss2, dict(conf_loss_1=float(conf_loss1), conf_loss2=float(conf_loss2), **details)
 

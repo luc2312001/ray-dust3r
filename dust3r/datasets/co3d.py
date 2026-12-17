@@ -59,7 +59,9 @@ class Co3d(BaseStereoViewDataset):
 
     def _read_depthmap(self, depthpath, input_metadata):
         depthmap = imread_cv2(depthpath, cv2.IMREAD_UNCHANGED)
-        depthmap = (depthmap.astype(np.float32) / 65535) * np.nan_to_num(input_metadata['maximum_depth'])
+        # An infinite scale is missing depth, not the largest representable distance.
+        scale = np.nan_to_num(input_metadata['maximum_depth'], nan=0., posinf=0., neginf=0.)
+        depthmap = (depthmap.astype(np.float32) / 65535) * scale
         return depthmap
 
     def _get_views(self, idx, resolution, rng):

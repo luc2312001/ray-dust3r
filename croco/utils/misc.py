@@ -259,7 +259,9 @@ class NativeScalerWithGradNormCount:
             else:
                 self._scaler.unscale_(optimizer)
                 norm = get_grad_norm_(parameters)
-            self._scaler.step(optimizer)
+            # With AMP disabled GradScaler.step would apply non-finite gradients.
+            if torch.isfinite(norm):
+                self._scaler.step(optimizer)
             self._scaler.update()
         else:
             norm = None

@@ -14,7 +14,6 @@ import datetime
 import json
 import numpy as np
 import os
-import sys
 import time
 import math
 from collections import defaultdict
@@ -305,6 +304,7 @@ def train_one_epoch(model: torch.nn.Module, criterion: torch.nn.Module,
         data_loader.sampler.set_epoch(epoch)
 
     optimizer.zero_grad()
+    discard_window = False
 
     for data_iter_step, batch in enumerate(metric_logger.log_every(data_loader, args.print_freq, header)):
         epoch_f = epoch + data_iter_step / len(data_loader)
@@ -312,6 +312,11 @@ def train_one_epoch(model: torch.nn.Module, criterion: torch.nn.Module,
         # we use a per iteration (instead of per epoch) lr scheduler
         if data_iter_step % accum_iter == 0:
             misc.adjust_learning_rate(optimizer, epoch_f, args)
+            discard_window = False
+        lr = optimizer.param_groups[0]["lr"]
+        metric_logger.update(lr=lr)
+        if discard_window:
+            continue
 
         loss_tuple = loss_of_one_batch(batch, model, criterion, device,
                                        symmetrize_batch=True,
@@ -319,22 +324,36 @@ def train_one_epoch(model: torch.nn.Module, criterion: torch.nn.Module,
         loss, loss_details = loss_tuple  # criterion returns two values
         loss_value = float(loss)
 
-        if not math.isfinite(loss_value):
-            print("Loss is {}, stopping training".format(loss_value), force=True)
-            sys.exit(1)
+        bad_loss = not math.isfinite(loss_value)
+        if misc.is_dist_avail_and_initialized():
+            flag = torch.tensor(int(bad_loss), device=device)
+            torch.distributed.all_reduce(flag, op=torch.distributed.ReduceOp.MAX)
+            discard_window = bool(flag.item())
+        else:
+            discard_window = bad_loss
+        if discard_window:
+            if bad_loss:
+                samples = [{k: view.get(k) for k in ('dataset', 'label', 'instance')} for view in batch]
+                print(f'Non-finite loss {loss_value} at epoch {epoch}, batch {data_iter_step}; '
+                      f'discarding accumulation window. Samples: {samples}', force=True)
+            if isinstance(model, torch.nn.parallel.DistributedDataParallel):
+                # Finish the reducer cycle on every rank; never apply these gradients.
+                loss.backward(torch.zeros_like(loss))
+            optimizer.zero_grad()
+            continue
 
         loss /= accum_iter
-        loss_scaler(loss, optimizer, parameters=model.parameters(),
+        grad_norm = loss_scaler(loss, optimizer, parameters=model.parameters(),
                     update_grad=(data_iter_step + 1) % accum_iter == 0)
         if (data_iter_step + 1) % accum_iter == 0:
             optimizer.zero_grad()
+            if grad_norm is not None and not torch.isfinite(grad_norm):
+                print(f'Non-finite gradient norm at epoch {epoch}, batch {data_iter_step}; skipped update.')
 
         del loss
         del batch
 
-        lr = optimizer.param_groups[0]["lr"]
         metric_logger.update(epoch=epoch_f)
-        metric_logger.update(lr=lr)
         metric_logger.update(loss=loss_value, **loss_details)
 
         if (data_iter_step + 1) % accum_iter == 0 and ((data_iter_step + 1) % (accum_iter * args.print_freq)) == 0:
