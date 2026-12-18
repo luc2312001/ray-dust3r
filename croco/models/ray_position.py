@@ -193,6 +193,8 @@ class GRayRoPE(nn.Module):
 class RayRoPE(nn.Module):
     """Projective RayRoPE using predicted log-depth and log-depth uncertainty."""
 
+    angular_period = None
+
     def __init__(self, freq_base=3.0, max_log_depth=3.0, num_rays_per_patch=3):
         super().__init__()
         if freq_base <= 0:
@@ -230,7 +232,6 @@ class RayRoPE(nn.Module):
             raise ValueError("RayRoPE depth predictions must have shape (batch, key_tokens, 2)")
 
         dtype = torch.float32
-        qk = query_context.intrinsics.to(device=depth_prediction.device, dtype=dtype)
         kk = key_context.intrinsics.to(device=depth_prediction.device, dtype=dtype)
         qpose = query_context.world_to_camera.to(device=depth_prediction.device, dtype=dtype)
         kpose = key_context.world_to_camera.to(device=depth_prediction.device, dtype=dtype)
@@ -255,11 +256,17 @@ class RayRoPE(nn.Module):
         points_key = rays.unsqueeze(0) * depths
         points_query = torch.einsum("bij,ebnrj->ebnri", rotation, points_key)
         points_query = points_query + translation[None, :, None, None, :]
-        projected = torch.einsum("bij,ebnrj->ebnri", qk, points_query)
-        projected_direction = F.normalize(projected, dim=-1, eps=1e-6)
         projected_depth = points_query[..., 2:3].abs().clamp_min(1e-4)
-
-        direction = projected_direction[..., :2]
+        if self.angular_period is None:
+            qk = query_context.intrinsics.to(device=depth_prediction.device, dtype=dtype)
+            projected = torch.einsum("bij,ebnrj->ebnri", qk, points_query)
+            direction = F.normalize(projected, dim=-1, eps=1e-6)[..., :2]
+        else:
+            # Pinhole projection followed by unprojection gives (x/z, y/z, 1).
+            # Cancel the intrinsics and compute the angles without dividing by z.
+            z = points_query[..., 2:3]
+            xy = torch.where(z < 0, -points_query[..., :2], points_query[..., :2])
+            direction = torch.atan2(xy, z.abs().clamp_min(1e-6))
         endpoint_coordinates = torch.cat((direction, projected_depth), dim=-1)
         coord_min = endpoint_coordinates[0]
         coord_max = endpoint_coordinates[1]
@@ -284,6 +291,10 @@ class RayRoPE(nn.Module):
         freq_index = torch.arange(num_freqs, device=coordinates.device, dtype=coordinates.dtype)
         ratio = self.freq_base ** (freq_index / max(num_freqs - 1, 1))
         frequencies = (2 * math.pi / periods[:, None]) * ratio[None, :]
+        if self.angular_period is not None:
+            angular_frequencies = (2 * math.pi / self.angular_period) * self.freq_base ** freq_index
+            frequencies[3::3] = angular_frequencies  # horizontal angle
+            frequencies[4::3] = angular_frequencies  # vertical angle
         phase = coordinates.unsqueeze(-1) * frequencies
         half_width_phase = widths.unsqueeze(-1) * frequencies * 0.5
         attenuation = torch.sinc(half_width_phase / math.pi)
@@ -315,45 +326,7 @@ class RayRoPE(nn.Module):
         )
 
 
-class GRayRayRoPE(nn.Module):
-    """Compose G-Ray then RayRoPE within each attention layer."""
+class GRayRayRoPE(RayRoPE):
+    """Replace RayRoPE's projected image coordinates with query-camera ray angles."""
 
-    def __init__(self):
-        super().__init__()
-        self.g_ray = GRayRoPE()
-        self.ray_rope = RayRoPE()
-        # MultiViewRefinementBlock uses this capability flag to create the
-        # depth predictors required by the RayRoPE component.
-        self.predict_depth = True
-
-    def make_context(self, intrinsics, world_to_camera, positions, patch_size):
-        return self.ray_rope.make_context(
-            intrinsics, world_to_camera, positions, patch_size
-        )
-
-    def apply_attention(self, q, k, v, qpos, kpos, query_context=None,
-                        key_context=None, query_features=None, key_features=None,
-                        depth_q_proj=None, depth_k_proj=None, **kwargs):
-        if query_context is None or key_context is None:
-            raise ValueError("combined G-Ray and RayRoPE requires camera contexts")
-
-        q, k, v, inverse_g_ray = self.g_ray.apply_attention(q, k, v, qpos, kpos)
-        q, k, v, inverse_ray_rope = self.ray_rope.apply_attention(
-            q,
-            k,
-            v,
-            query_context.positions,
-            key_context.positions,
-            query_context=query_context,
-            key_context=key_context,
-            query_features=query_features,
-            key_features=key_features,
-            depth_q_proj=depth_q_proj,
-            depth_k_proj=depth_k_proj,
-            **kwargs,
-        )
-
-        def inverse_output(output):
-            return inverse_g_ray(inverse_ray_rope(output))
-
-        return q, k, v, inverse_output
+    angular_period = 4 * math.pi

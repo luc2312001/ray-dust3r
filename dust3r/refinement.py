@@ -155,7 +155,7 @@ class MultiViewPointRefinement(nn.Module):
                 indexing="ij",
             )
             patch_positions = torch.stack((rows, cols), dim=-1).reshape(1, -1, 2)
-            if self.positional_encoding in ("G-Ray", "G-Ray+RayRoPE"):
+            if self.positional_encoding == "G-Ray":
                 position = ray_angles(
                     patch_positions, intrinsics[index:index + 1],
                     patch_size=(patch, patch),

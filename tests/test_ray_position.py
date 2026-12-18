@@ -87,51 +87,39 @@ def test_rayrope_relative_coordinates_ignore_global_world_frame():
     torch.testing.assert_close(widths, changed_widths, atol=1e-5, rtol=1e-5)
 
 
-def test_combined_encoding_applies_inverse_transforms_in_reverse_order():
-    combined = GRayRayRoPE()
-    g_ray = GRayRoPE()
-    ray_rope = RayRoPE()
-    intrinsics, poses = _calibration()
+def test_combined_encoding_replaces_only_projected_direction_with_query_ray_angles():
+    combined = GRayRayRoPE(num_rays_per_patch=1)
+    ray_rope = RayRoPE(num_rays_per_patch=1)
+    key_intrinsics, poses = _calibration()
+    query_intrinsics = key_intrinsics.clone()
+    query_intrinsics[:, 0, 0] *= 2
+    query_intrinsics[:, 0, 2] += 7
     key_poses = poses.clone()
-    key_poses[:, 0, 3] = 0.2
-    positions = torch.tensor([[[0, 0], [1, 1]]])
-    query_context = combined.make_context(intrinsics, poses, positions, (8, 8))
-    key_context = combined.make_context(intrinsics, key_poses, positions, (8, 8))
-    query_angles = ray_angles(positions, intrinsics, patch_size=(8, 8))
-    key_angles = ray_angles(positions, intrinsics, patch_size=(8, 8))
-    q, k, v = (torch.randn(1, 2, 2, 24) for _ in range(3))
-    query_features = torch.randn(1, 2, 48)
-    key_features = torch.randn(1, 2, 48)
-    depth_q_proj = torch.nn.Linear(48, 2)
-    depth_k_proj = torch.nn.Linear(48, 2)
+    key_poses[:, 0, 3] = -0.25
+    positions = torch.tensor([[[1, 1]]])
+    query = combined.make_context(query_intrinsics, poses, positions, (8, 8))
+    key = combined.make_context(key_intrinsics, key_poses, positions, (8, 8))
+    depth = torch.zeros(1, 1, 2, requires_grad=True)
 
-    q_combined, k_combined, v_combined, inverse_combined = combined.apply_attention(
-        q, k, v, query_angles, key_angles,
-        query_context=query_context,
-        key_context=key_context,
-        query_features=query_features,
-        key_features=key_features,
-        depth_q_proj=depth_q_proj,
-        depth_k_proj=depth_k_proj,
-    )
-    q_g, k_g, v_g, inverse_g = g_ray.apply_attention(q, k, v, query_angles, key_angles)
-    q_expected, k_expected, v_expected, inverse_ray = ray_rope.apply_attention(
-        q_g, k_g, v_g,
-        positions, positions,
-        query_context=query_context,
-        key_context=key_context,
-        query_features=query_features,
-        key_features=key_features,
-        depth_q_proj=depth_q_proj,
-        depth_k_proj=depth_k_proj,
-    )
+    coordinates, widths = combined._projected_coordinates(query, key, depth)
+    plain_coordinates, plain_widths = ray_rope._projected_coordinates(query, key, depth)
+    # The patch center is (12, 12), so its key ray is (-1/6, -1/6, 1).
+    # The query-frame camera center is shifted by +0.25 along x.
+    endpoint_depths = torch.tensor([-1.0, 1.0]).exp()
+    endpoint_angles = torch.stack((
+        (0.25 / endpoint_depths - 1 / 6).atan(),
+        torch.full_like(endpoint_depths, -1 / 6).atan(),
+    ), dim=-1)
+    torch.testing.assert_close(coordinates[0, 0, 3:5], endpoint_angles.mean(dim=0))
+    torch.testing.assert_close(widths[0, 0, 3:5], (endpoint_angles[1] - endpoint_angles[0]).abs())
+    torch.testing.assert_close(coordinates[..., [0, 1, 2, 5]], plain_coordinates[..., [0, 1, 2, 5]])
+    torch.testing.assert_close(widths[..., [0, 1, 2, 5]], plain_widths[..., [0, 1, 2, 5]])
 
-    torch.testing.assert_close(q_combined, q_expected)
-    torch.testing.assert_close(k_combined, k_expected)
-    torch.testing.assert_close(v_combined, v_expected)
-    attended = torch.randn_like(q)
-    torch.testing.assert_close(
-        inverse_combined(attended), inverse_g(inverse_ray(attended))
-    )
-
-
+    cosine, sine = combined._coefficients(query, key, depth, head_dim=36)
+    frequencies = torch.tensor([0.5, 1.5, 4.5])
+    phase = frequencies[:, None] * endpoint_angles.mean(dim=0)
+    attenuation = torch.sinc(frequencies[:, None] * widths[0, 0, 3:5] / (2 * torch.pi))
+    torch.testing.assert_close(cosine[0, 0, :, 3:5], phase.cos() * attenuation)
+    torch.testing.assert_close(sine[0, 0, :, 3:5], phase.sin() * attenuation)
+    (cosine.sum() + sine.sum()).backward()
+    assert torch.isfinite(depth.grad).all()

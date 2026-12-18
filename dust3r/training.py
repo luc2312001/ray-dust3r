@@ -318,10 +318,9 @@ def train_one_epoch(model: torch.nn.Module, criterion: torch.nn.Module,
         if discard_window:
             continue
 
-        loss_tuple = loss_of_one_batch(batch, model, criterion, device,
-                                       symmetrize_batch=True,
-                                       use_amp=bool(args.amp), ret='loss', transport=transport)
-        loss, loss_details = loss_tuple  # criterion returns two values
+        loss, loss_details = loss_of_one_batch(
+            batch, model, criterion, device, symmetrize_batch=True,
+            use_amp=bool(args.amp), ret='loss', transport=transport)
         loss_value = float(loss)
 
         bad_loss = not math.isfinite(loss_value)
@@ -339,7 +338,9 @@ def train_one_epoch(model: torch.nn.Module, criterion: torch.nn.Module,
             if isinstance(model, torch.nn.parallel.DistributedDataParallel):
                 # Finish the reducer cycle on every rank; never apply these gradients.
                 loss.backward(torch.zeros_like(loss))
-            optimizer.zero_grad()
+            optimizer.zero_grad(set_to_none=True)
+            # Without backward, the loss still owns the full forward activation graph.
+            del loss, loss_details, batch
             continue
 
         loss /= accum_iter

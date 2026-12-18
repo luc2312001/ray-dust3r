@@ -69,13 +69,13 @@ class AsymmetricCroCo3DRayStereo(AsymmetricCroCo3DStereo):
         pos = grid_pos
         if self.patch_embed_cls == 'ManyAR_PatchEmbed':
             camera_intrinsics = self._orient_intrinsics(camera_intrinsics, true_shape)
-        if isinstance(self.rope, (GRayRoPE, GRayRayRoPE)):
+        if isinstance(self.rope, GRayRoPE):
             pos = ray_angles(
                 grid_pos,
                 intrinsics=camera_intrinsics,
                 patch_size=self.patch_embed.patch_size,
             )
-        if isinstance(self.rope, (RayRoPE, GRayRayRoPE)):
+        if isinstance(self.rope, RayRoPE):
             context = self.rope.make_context(
                 camera_intrinsics, world_to_camera, grid_pos, self.patch_embed.patch_size
             )
@@ -185,7 +185,7 @@ class AsymmetricCroCo3DRayStereo(AsymmetricCroCo3DStereo):
         intrinsics2 = self._view_camera_tensor(view2, 'camera_intrinsics', B, (3, 3), img2.device)
 
         camera_pose1 = camera_pose2 = None
-        if isinstance(self.rope, (RayRoPE, GRayRayRoPE)):
+        if isinstance(self.rope, RayRoPE):
             camera_pose1 = self._view_camera_tensor(view1, 'camera_pose', B, (4, 4), img1.device)
             camera_pose2 = self._view_camera_tensor(view2, 'camera_pose', B, (4, 4), img2.device)
             if camera_pose1 is None or camera_pose2 is None:
