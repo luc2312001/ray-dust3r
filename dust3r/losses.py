@@ -12,6 +12,7 @@ import torch.nn.functional as F
 from dust3r.inference import get_pred_pts3d, find_opt_scaling
 from dust3r.utils.geometry import inv, geotrf, normalize_pointcloud
 from dust3r.utils.geometry import get_joint_pointcloud_depth, get_joint_pointcloud_center_scale
+from dust3r.rbms import SurfaceSupervision
 
 
 class SupervisedPointRefinementLoss(nn.Module):
@@ -199,9 +200,17 @@ class Regr3D (Criterion, MultiLoss):
         self.norm_mode = norm_mode
         self.gt_scale = gt_scale
 
-    def get_all_pts3d(self, gt1, gt2, pred1, pred2, dist_clip=None):
+    def get_all_pts3d(self, gt1, gt2, pred1, pred2, dist_clip=None, return_scale=False):
+        pr_pts1 = get_pred_pts3d(gt1, pred1, use_pose=False)
+        pr_pts2 = get_pred_pts3d(gt2, pred2, use_pose=True)
         # everything is normalized w.r.t. camera of view1
-        in_camera1 = inv(gt1['camera_pose'])
+        pose = gt1['camera_pose']
+        if return_scale:
+            # The normal head outputs FP32, even with AMP. Double precision
+            # is only needed for explicit double-precision diagnostics.
+            dtype = torch.float64 if pr_pts1.dtype == torch.float64 else torch.float32
+            pose = pose.detach().to(dtype)
+        in_camera1 = inv(pose)
         gt_pts1 = geotrf(in_camera1, gt1['pts3d'])  # B,H,W,3
         gt_pts2 = geotrf(in_camera1, gt2['pts3d'])  # B,H,W,3
 
@@ -215,27 +224,40 @@ class Regr3D (Criterion, MultiLoss):
             valid1 = valid1 & (dis1 <= dist_clip)
             valid2 = valid2 & (dis2 <= dist_clip)
 
-        pr_pts1 = get_pred_pts3d(gt1, pred1, use_pose=False)
-        pr_pts2 = get_pred_pts3d(gt2, pred2, use_pose=True)
+        if return_scale:
+            if self.norm_mode != 'avg_dis' or self.gt_scale:
+                raise ValueError("RBMS requires joint avg_dis regression without gt_scale")
+            # Invalid numerators must not poison the scale derivative in division.
+            maps, finite = [], []
+            for pts, mask in ((gt_pts1.detach(), valid1), (gt_pts2.detach(), valid2),
+                              (pr_pts1, valid1), (pr_pts2, valid2)):
+                clean = pts.to(dtype).masked_fill(~mask[..., None], 0)
+                maps.append(clean)
+                finite.append(torch.isfinite(clean).all())
+            if not torch.stack(finite).all():
+                raise ValueError("RBMS: nonfinite reference or prediction on reference-valid pixels")
+            gt_pts1, gt_pts2, pr_pts1, pr_pts2 = maps
 
         # normalize 3d points
         if self.norm_mode:
             pr_pts1, pr_pts2 = normalize_pointcloud(pr_pts1, pr_pts2, self.norm_mode, valid1, valid2)
         if self.norm_mode and not self.gt_scale:
-            gt_pts1, gt_pts2 = normalize_pointcloud(gt_pts1, gt_pts2, self.norm_mode, valid1, valid2)
+            normalized = normalize_pointcloud(gt_pts1, gt_pts2, self.norm_mode, valid1, valid2, ret_factor=return_scale)
+            gt_pts1, gt_pts2 = normalized[:2]
 
-        return gt_pts1, gt_pts2, pr_pts1, pr_pts2, valid1, valid2, {}
+        points = gt_pts1, gt_pts2, pr_pts1, pr_pts2, valid1, valid2, {}
+        return (points, normalized[2]) if return_scale else points
 
-    def compute_loss(self, gt1, gt2, pred1, pred2, **kw):
+    def compute_loss(self, gt1, gt2, pred1, pred2, prepared=None, **kw):
         gt_pts1, gt_pts2, pred_pts1, pred_pts2, mask1, mask2, monitoring = \
-            self.get_all_pts3d(gt1, gt2, pred1, pred2, **kw)
+            prepared if prepared is not None else self.get_all_pts3d(gt1, gt2, pred1, pred2, **kw)
         # loss on img1 side
         l1 = self.criterion(pred_pts1[mask1], gt_pts1[mask1])
         # loss on gt2 side
         l2 = self.criterion(pred_pts2[mask2], gt_pts2[mask2])
         self_name = type(self).__name__
-        details = {self_name + '_pts3d_1': float(l1.mean()) if l1.numel() else 0.,
-                   self_name + '_pts3d_2': float(l2.mean()) if l2.numel() else 0.}
+        details = {self_name + '_pts3d_1': float(l1.detach().mean()) if l1.numel() > 0 else 0.0,
+                   self_name + '_pts3d_2': float(l2.detach().mean()) if l2.numel() > 0 else 0.0}
         return Sum((l1, mask1), (l2, mask2)), (details | monitoring)
 
 
@@ -266,9 +288,9 @@ class ConfLoss (MultiLoss):
         # compute per-pixel loss
         ((loss1, msk1), (loss2, msk2)), details = self.pixel_loss(gt1, gt2, pred1, pred2, **kw)
         if loss1.numel() == 0:
-            print('NO VALID POINTS in img1', force=True)
+            print('NO VALID POINTS in img1')
         if loss2.numel() == 0:
-            print('NO VALID POINTS in img2', force=True)
+            print('NO VALID POINTS in img2')
 
         # weight by confidence
         conf1, log_conf1 = self.get_conf_log(pred1['conf'][msk1])
@@ -280,7 +302,10 @@ class ConfLoss (MultiLoss):
         conf_loss1 = conf_loss1.mean() if conf_loss1.numel() else conf_loss1.sum()
         conf_loss2 = conf_loss2.mean() if conf_loss2.numel() else conf_loss2.sum()
 
-        return conf_loss1 + conf_loss2, dict(conf_loss_1=float(conf_loss1), conf_loss2=float(conf_loss2), **details)
+        return conf_loss1 + conf_loss2, dict(
+            conf_loss_1=float(conf_loss1.detach()) if torch.is_tensor(conf_loss1) else float(conf_loss1),
+            conf_loss2=float(conf_loss2.detach()) if torch.is_tensor(conf_loss2) else float(conf_loss2),
+            **details)
 
 
 class Regr3D_ShiftInv (Regr3D):
@@ -342,3 +367,34 @@ class Regr3D_ScaleInv (Regr3D):
 class Regr3D_ScaleShiftInv (Regr3D_ScaleInv, Regr3D_ShiftInv):
     # calls Regr3D_ShiftInv first, then Regr3D_ScaleInv
     pass
+
+
+class RBMS(nn.Module):
+    """Opt-in wrapper for the ordinary point or confidence regression criterion."""
+
+    def __init__(self, baseline, rbms_enabled=True, lambda_rbms=0.01, beta=1., **settings):
+        super().__init__()
+        self.baseline = baseline
+        self.enabled = rbms_enabled and lambda_rbms != 0
+        self.weight = lambda_rbms
+        self.beta = beta
+        if self.enabled:
+            if not (lambda_rbms >= 0 and beta >= 0):
+                raise ValueError("RBMS weights must be nonnegative")
+            regression = getattr(baseline, 'pixel_loss', baseline)
+            if (type(regression) is not Regr3D or regression.norm_mode != 'avg_dis'
+                    or regression.gt_scale or regression._loss2 or baseline._loss2):
+                raise ValueError("RBMS requires unmodified Regr3D(avg_dis) normalization")
+            self.surface = SurfaceSupervision(**settings)
+
+    def forward(self, gt1, gt2, pred1, pred2, **kw):
+        if not self.enabled:
+            return self.baseline(gt1, gt2, pred1, pred2, **kw)
+        regression = getattr(self.baseline, 'pixel_loss', self.baseline)
+        with torch.autocast(gt1['pts3d'].device.type, enabled=False):
+            points, scale = regression.get_all_pts3d(gt1, gt2, pred1, pred2, return_scale=True, **kw)
+            loss, details = self.baseline(gt1, gt2, pred1, pred2, prepared=points)
+            metric, slope, stats = self.surface(points, scale, (gt1, gt2), (pred1, pred2))
+            aux = self.weight * (metric + self.beta * slope).mean()
+            return loss + aux, dict(details, **stats, rbms_metric=float(metric.mean().detach()),
+                                    rbms_slope=float(slope.mean().detach()), rbms_aux=float(aux.detach()))

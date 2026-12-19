@@ -461,6 +461,49 @@ torchrun --nproc_per_node=4 train.py \
 
 ```
 
+### Optional ray-bundle supervision (RBMS)
+
+The ordinary criterion and image-only inference are unchanged. To enable RBMS,
+keep the training dataset, model and validation criterion in the demo command
+above and replace its training criterion with:
+
+```text
+--train_criterion "RBMS(ConfLoss(Regr3D(L21), alpha=0.2), lambda_rbms=0.01, beta=1.0)"
+```
+
+DUSt3R selects the training device automatically. RBMS runs on the pointmaps'
+device using FP32 for ordinary training, including with AMP. Only the standalone
+smoke test below takes a device flag. Use a separate output directory per
+experiment so automatic resume does not mix runs.
+
+| Run | Training criterion (let `base = ConfLoss(Regr3D(L21), alpha=0.2)` in the expressions below) |
+| --- | --- |
+| A: baseline | `base` |
+| B: direct tangent | `RBMS(base, mode='tangent')` |
+| C: intrinsic metric | `RBMS(base, mode='metric')` |
+| D: angular slope | `RBMS(base, mode='slope')` |
+| E: combined | `RBMS(base)` |
+| F: detached confidence weights | `RBMS(base, confidence_weighted=True)` |
+
+The wrapper requires joint `avg_dis` normalization. Its keyword parameters
+`theta_max_deg`, `psi_max_deg`, `tau_D`, `tau_G`, `kappa_max`, `eta`,
+`epsilon_G` and `epsilon_s` use the pilot defaults in the implementation
+specification. Per-view logs count rejections at their first failed check.
+`rbms_metric` reports the tangent control in run B; `rbms_aux` includes the
+training weight. A zero weight bypasses all auxiliary work.
+
+Run the deterministic tests and three-update training smoke from the repository
+root. The smoke uses synthetic calibrated planes and a small, randomly initialized
+DUSt3R; it does not measure reconstruction accuracy.
+
+```sh
+python -m unittest discover -s tests -v
+python -m tests.test_rbms_training --device cpu --mode E
+python -m tests.test_rbms_training --device cuda --mode E
+```
+
+Replace `E` with any of `A` through `F` for the same seeded minibatches.
+
 ### Our Hyperparameters
 
 Here are the commands we used for training the models:

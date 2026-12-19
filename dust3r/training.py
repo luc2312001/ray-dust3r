@@ -24,6 +24,8 @@ import torch
 import torch.backends.cudnn as cudnn
 from torch.utils.tensorboard import SummaryWriter
 torch.backends.cuda.matmul.allow_tf32 = True  # for gpu >= Ampere and pytorch >= 1.12
+if hasattr(torch.serialization, 'add_safe_globals'):
+    torch.serialization.add_safe_globals([argparse.Namespace])
 
 from dust3r.model import AsymmetricCroCo3DStereo, inf  # noqa: F401, needed when loading the model
 from dust3r.ray_model import AsymmetricCroCo3DRayStereo  # noqa: F401
@@ -105,8 +107,7 @@ def train(args):
     print('job dir: {}'.format(os.path.dirname(os.path.realpath(__file__))))
     print("{}".format(args).replace(', ', ',\n'))
 
-    device = "cuda" if torch.cuda.is_available() else "cpu"
-    device = torch.device(device)
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
     # fix the seed
     seed = args.seed + misc.get_rank()
@@ -119,7 +120,7 @@ def train(args):
     print('Building train dataset {:s}'.format(args.train_dataset))
     #  dataset and loader
     data_loader_train = build_dataset(args.train_dataset, args.batch_size, args.num_workers, test=False)
-    print('Building test dataset {:s}'.format(args.train_dataset))
+    print('Building test dataset {:s}'.format(args.test_dataset))
     data_loader_test = {dataset.split('(')[0]: build_dataset(dataset, args.batch_size, args.num_workers, test=True)
                         for dataset in args.test_dataset.split('+')}
 
@@ -129,7 +130,7 @@ def train(args):
     print(f'>> Creating train criterion = {args.train_criterion}')
     train_criterion = eval(args.train_criterion).to(device)
     print(f'>> Creating test criterion = {args.test_criterion or args.train_criterion}')
-    test_criterion = eval(args.test_criterion or args.criterion).to(device)
+    test_criterion = eval(args.test_criterion or args.train_criterion).to(device)
 
     model.to(device)
     model_without_ddp = model
@@ -158,7 +159,7 @@ def train(args):
     param_groups = misc.get_parameter_groups(model_without_ddp, args.weight_decay)
     optimizer = torch.optim.AdamW(param_groups, lr=args.lr, betas=(0.9, 0.95))
     print(optimizer)
-    loss_scaler = NativeScaler()
+    loss_scaler = NativeScaler(enabled=bool(args.amp) and device.type == 'cuda')
 
     def write_log_stats(epoch, train_stats, test_stats):
         if misc.is_main_process():
@@ -302,9 +303,9 @@ def train_one_epoch(model: torch.nn.Module, criterion: torch.nn.Module,
 
         loss_tuple = loss_of_one_batch(batch, model, criterion, device,
                                        symmetrize_batch=True,
-                                       use_amp=bool(args.amp), ret='loss')
+                                       use_amp=bool(args.amp) and device.type == 'cuda', ret='loss')
         loss, loss_details = loss_tuple  # criterion returns two values
-        loss_value = float(loss)
+        loss_value = float(loss.detach())
 
         bad_loss = not math.isfinite(loss_value)
         if misc.is_dist_avail_and_initialized():
@@ -381,7 +382,7 @@ def test_one_epoch(model: torch.nn.Module, criterion: torch.nn.Module,
     for _, batch in enumerate(metric_logger.log_every(data_loader, args.print_freq, header)):
         loss_tuple = loss_of_one_batch(batch, model, criterion, device,
                                        symmetrize_batch=True,
-                                       use_amp=bool(args.amp), ret='loss')
+                                       use_amp=bool(args.amp) and device.type == 'cuda', ret='loss')
         loss_value, loss_details = loss_tuple  # criterion returns two values
         metric_logger.update(loss=float(loss_value), **loss_details)
 
