@@ -244,8 +244,9 @@ class RayRoPE(nn.Module):
         ).to(dtype=dtype)
         rays = rays / rays[..., 2:3].clamp_min(1e-6)
 
-        log_depth = depth_prediction[..., 0:1]
-        log_sigma = depth_prediction[..., 1:2].clamp(max=self.max_log_depth)
+        depth_f32 = depth_prediction.to(dtype=dtype)
+        log_depth = depth_f32[..., 0:1]
+        log_sigma = depth_f32[..., 1:2].clamp(max=self.max_log_depth)
         sigma = torch.exp(log_sigma)
         depth_min = torch.exp(torch.clamp(log_depth - sigma, max=self.max_log_depth)).clamp(0.01, 100.0)
         depth_max = torch.exp(torch.clamp(log_depth + sigma, max=self.max_log_depth)).clamp(0.01, 100.0)

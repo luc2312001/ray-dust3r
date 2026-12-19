@@ -247,7 +247,7 @@ class NativeScalerWithGradNormCount:
     state_dict_key = "amp_scaler"
 
     def __init__(self, enabled=True):
-        self._scaler = torch.cuda.amp.GradScaler(enabled=enabled)
+        self._scaler = torch.amp.GradScaler('cuda', enabled=enabled)
 
     def __call__(self, loss, optimizer, clip_grad=None, parameters=None, create_graph=False, update_grad=True):
         self._scaler.scale(loss).backward(create_graph=create_graph)
@@ -259,8 +259,8 @@ class NativeScalerWithGradNormCount:
             else:
                 self._scaler.unscale_(optimizer)
                 norm = get_grad_norm_(parameters)
-            # With AMP disabled GradScaler.step would apply non-finite gradients.
-            if torch.isfinite(norm):
+            # With AMP/GradScaler disabled, GradScaler.step would apply non-finite gradients.
+            if self._scaler.is_enabled() or torch.isfinite(norm):
                 self._scaler.step(optimizer)
             self._scaler.update()
         else:

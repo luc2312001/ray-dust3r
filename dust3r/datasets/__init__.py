@@ -16,6 +16,21 @@ from .waymo import Waymo  # noqa
 from .wildrgbd import WildRGBD  # noqa
 
 
+def _collate_views(batch):
+    from torch.utils.data import default_collate
+
+    first = batch[0]
+    if isinstance(first, (list, tuple)) and first and all(isinstance(v, dict) for v in first):
+        num_views = len(first)
+        if all(isinstance(sample, (list, tuple)) and len(sample) == num_views
+               and all(isinstance(v, dict) for v in sample) for sample in batch):
+            common = [tuple(k for k in first[i] if all(k in sample[i] for sample in batch))
+                      for i in range(num_views)]
+            batch = [[{k: sample[i][k] for k in common[i]} for i in range(num_views)]
+                     for sample in batch]
+    return default_collate(batch)
+
+
 def get_data_loader(dataset, batch_size, num_workers=8, shuffle=True, drop_last=True, pin_mem=True):
     import torch
     from croco.utils.misc import get_world_size, get_rank
@@ -48,6 +63,7 @@ def get_data_loader(dataset, batch_size, num_workers=8, shuffle=True, drop_last=
         num_workers=num_workers,
         pin_memory=pin_mem,
         drop_last=drop_last,
+        collate_fn=_collate_views,
     )
 
     return data_loader

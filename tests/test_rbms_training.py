@@ -9,6 +9,7 @@ import unittest
 
 import torch
 
+from dust3r.datasets import get_data_loader
 from dust3r.inference import loss_of_one_batch
 from dust3r.losses import ConfLoss, L21, RBMS, Regr3D
 from dust3r.model import AsymmetricCroCo3DStereo
@@ -36,7 +37,8 @@ def smoke(device, mode='E'):
         views = [plane(16, 16, batch=2, dtype=torch.float32, second=bool(i)) for i in range(2)]
         for i, view in enumerate(views):
             view.update(img=torch.randn(2, 3, 16, 16), true_shape=torch.tensor([[16, 16]]*2),
-                        instance=[f'{step}-{i}-{b}' for b in range(2)])
+                        instance=[f'{step}-{i}-{b}' for b in range(2)],
+                        scene=[f'scene-{b}' for b in range(2)])
         if gpu:
             torch.cuda.synchronize()
         start = time.perf_counter()
@@ -64,6 +66,22 @@ def smoke(device, mode='E'):
 
 
 class TrainingTests(unittest.TestCase):
+    def test_mixed_dataset_collate(self):
+        # Mix samples with extra dataset-specific keys (e.g. DL3DV/DynamicReplica)
+        # and samples with only the core DUSt3R keys (e.g. Co3d).
+        base_pair = [dict(img=torch.zeros(3, 16, 16), label='a', instance='0'),
+                     dict(img=torch.zeros(3, 16, 16), label='a', instance='1')]
+        extra_pair = [dict(img=torch.zeros(3, 16, 16), label='b', instance='2',
+                           scene='s0', camera='left', frame_number=0, has_depth=True),
+                      dict(img=torch.zeros(3, 16, 16), label='b', instance='3',
+                           scene='s0', camera='right', frame_number=0, has_depth=True)]
+        loader = get_data_loader([extra_pair, base_pair], batch_size=2, num_workers=0,
+                                 shuffle=False, drop_last=False, pin_mem=False)
+        v1, v2 = next(iter(loader))
+        self.assertEqual(set(v1.keys()), {'img', 'label', 'instance'})
+        self.assertEqual(set(v2.keys()), {'img', 'label', 'instance'})
+        self.assertEqual(v1['img'].shape, (2, 3, 16, 16))
+
     def test_cpu_updates(self):
         smoke('cpu')
 

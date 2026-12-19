@@ -29,23 +29,32 @@ def make_batch_symmetric(batch):
     return view1, view2
 
 
+def _amp_dtype(use_amp, device):
+    if not use_amp or torch.device(device).type != 'cuda':
+        return None
+    if isinstance(use_amp, torch.dtype):
+        return use_amp
+    return torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
+
+
 def loss_of_one_batch(batch, model, criterion, device, symmetrize_batch=False, use_amp=False, ret=None):
     view1, view2 = batch
     ignore_keys = set(['depthmap', 'dataset', 'label', 'instance', 'idx', 'true_shape', 'rng'])
     for view in batch:
         for name in view.keys():  # pseudo_focal
-            if name in ignore_keys:
+            if name in ignore_keys or not isinstance(view[name], torch.Tensor):
                 continue
             view[name] = view[name].to(device, non_blocking=True)
 
     if symmetrize_batch:
         view1, view2 = make_batch_symmetric(batch)
 
-    with torch.cuda.amp.autocast(enabled=bool(use_amp)):
+    amp_dtype = _amp_dtype(use_amp, device)
+    with torch.amp.autocast('cuda', enabled=amp_dtype is not None, dtype=amp_dtype or torch.float16):
         pred1, pred2 = model(view1, view2)
 
         # loss is supposed to be symmetric
-        with torch.cuda.amp.autocast(enabled=False):
+        with torch.amp.autocast('cuda', enabled=False):
             loss = criterion(view1, view2, pred1, pred2) if criterion is not None else None
 
     result = dict(view1=view1, view2=view2, pred1=pred1, pred2=pred2, loss=loss)

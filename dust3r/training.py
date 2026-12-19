@@ -159,7 +159,10 @@ def train(args):
     param_groups = misc.get_parameter_groups(model_without_ddp, args.weight_decay)
     optimizer = torch.optim.AdamW(param_groups, lr=args.lr, betas=(0.9, 0.95))
     print(optimizer)
-    loss_scaler = NativeScaler(enabled=bool(args.amp) and device.type == 'cuda')
+    use_amp = bool(args.amp) and device.type == 'cuda'
+    use_bf16 = use_amp and torch.cuda.is_bf16_supported()
+    print(f"AMP: {'bfloat16 (GradScaler disabled)' if use_bf16 else 'float16 (GradScaler enabled)' if use_amp else 'disabled (float32)'}")
+    loss_scaler = NativeScaler(enabled=use_amp and not use_bf16)
 
     def write_log_stats(epoch, train_stats, test_stats):
         if misc.is_main_process():
@@ -331,9 +334,13 @@ def train_one_epoch(model: torch.nn.Module, criterion: torch.nn.Module,
         grad_norm = loss_scaler(loss, optimizer, parameters=model.parameters(),
                     update_grad=(data_iter_step + 1) % accum_iter == 0)
         if (data_iter_step + 1) % accum_iter == 0:
-            optimizer.zero_grad()
             if grad_norm is not None and not torch.isfinite(grad_norm):
-                print(f'Non-finite gradient norm at epoch {epoch}, batch {data_iter_step}; skipped update.')
+                bad = [n for n, p in model.named_parameters()
+                       if p.grad is not None and not torch.isfinite(p.grad).all()]
+                scale = loss_scaler._scaler.get_scale() if loss_scaler._scaler.is_enabled() else 1.0
+                print(f'Non-finite gradient norm ({grad_norm}, scale={scale:g}, '
+                      f'bad_params={bad[:5]}/{len(bad)}) at epoch {epoch}, batch {data_iter_step}; skipped update.')
+            optimizer.zero_grad()
 
         del loss
         del batch
