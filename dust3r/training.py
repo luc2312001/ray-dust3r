@@ -300,9 +300,10 @@ def train_one_epoch(model: torch.nn.Module, criterion: torch.nn.Module,
         if discard_window:
             continue
 
-        loss, loss_details = loss_of_one_batch(
-            batch, model, criterion, device, symmetrize_batch=True,
-            use_amp=bool(args.amp), ret='loss')
+        loss_tuple = loss_of_one_batch(batch, model, criterion, device,
+                                       symmetrize_batch=True,
+                                       use_amp=bool(args.amp), ret='loss')
+        loss, loss_details = loss_tuple  # criterion returns two values
         loss_value = float(loss)
 
         bad_loss = not math.isfinite(loss_value)
