@@ -1,0 +1,719 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,microtype,amsmath,amssymb,mathtools,bm,booktabs,tabularx,array,enumitem,xcolor,hyperref,tikz}
+\hypersetup{colorlinks=true,linkcolor=blue!55!black,citecolor=blue!55!black,urlcolor=blue!55!black}
+\setlength{\parskip}{.35em}
+\setlist{itemsep=.2em,topsep=.3em}
+\newcommand{\R}{\mathbb R}
+\newcommand{\Lcal}{\mathcal L}
+\newcommand{\norm}[1]{\left\lVert#1\right\rVert}
+\newcommand{\T}{\mathsf T}
+\newcommand{\dd}{\,\mathrm d}
+\newcommand{\tr}{\operatorname{tr}}
+\newcommand{\sym}{\operatorname{sym}}
+\definecolor{rayblue}{RGB}{37,99,165}
+\definecolor{surfacegreen}{RGB}{34,117,94}
+\title{\textbf{Ray-Bundle Surface Metric Supervision for DUSt3R}}
+\author{Research proposal -- revised methodology}
+\date{December 2026}
+\begin{document}
+\maketitle
+
+\section{Objective and Scope}
+DUSt3R predicts two dense pointmaps from an image pair \cite{wang2024dust3r}.
+Its explicit geometric regression objective measures the error of each valid
+3D point. In real-world objects, however, nearby surface points are related:
+for example, points on a rigid tabletop can translate or rotate together
+without changing their relative distances and angles. Independent errors
+can instead stretch, compress or distort that surface.
+
+We investigate whether explicitly supervising the \emph{local intrinsic
+geometry} of reconstructed surfaces improves a finite-capacity DUSt3R
+predictor beyond ordinary pointwise regression. A smooth visible surface
+is locally two-dimensional: its first fundamental form describes lengths
+and angles in its tangent plane \cite{docarmo1976}. The central observation
+is that the surface metric can be expressed exactly in terms of a camera's
+unit ray field and ray-length depth. We derive the continuous and discrete
+forms, compare predicted and reference surface metrics, and additionally
+supervise signed relative ray depths to retain directional information.
+
+The method, termed \emph{Ray-Bundle Surface Metric Supervision} (RBMS),
+operates directly on neighboring pixels of the two pointmaps independently
+of each other. It requires neither cross-view point correspondences,
+surface mesh construction, rendering, nor offline scene-level Jacobians.
+It preserves the original confidence-aware regression and image-only
+inference. There is no additional ground-truth information beyond the
+provided geometry and training cameras; the hypothesis concerns geometric
+inductive bias and optimization, not a different ideal reconstruction.
+
+\section{Coordinate Conventions}
+A scene $s$ contains $N_s$ pinhole-camera observations
+$(I_i,D_i,K_i,R_i,\mathbf t_i)$, where
+\begin{itemize}
+    \item $I_i\in\R^{H\times W\times3}$ is an RGB image;
+    \item $(R_i,\mathbf t_i)$ is the camera-to-world pose, with
+    $R_i\in SO(3)$ and $\mathbf t_i\in\R^3$;
+    \item $K_i\in\R^{3\times3}$ is the intrinsic matrix;
+    \item $D_i\in\R^{H\times W}$ denotes optical-axis depth.
+\end{itemize}
+Write a pixel as $\mathbf u=(u_1,u_2)^\T$ and its homogeneous
+coordinate as $\tilde{\mathbf u}=(u_1,u_2,1)^\T$.
+The ground-truth point in the observing camera and in world coordinates is
+\begin{equation}
+    \bar X^{i,i}(\mathbf u)=D_i(\mathbf u)K_i^{-1}\tilde{\mathbf u},
+    \qquad
+    \bar X_i^{\rm w}(\mathbf u)=
+    R_i\bar X^{i,i}(\mathbf u)+\mathbf t_i .
+\end{equation}
+For an ordered pair $(I^1,I^2)$, relabel the two cameras as
+$v\in\{1,2\}$. DUSt3R predicts $X^{v,1}$ and confidence maps
+$C^v$, with both pointmaps in camera 1's coordinate frame.
+The reference pointmaps are
+\begin{equation}
+    \bar X^{v,1}(\mathbf u)
+    =R_1^\T
+    \left(R_v\bar X^{v,v}(\mathbf u)+\mathbf t_v-\mathbf t_1\right).
+    \label{eq:reference}
+\end{equation}
+
+\paragraph{Joint pair-scale normalization.}
+Let $\mathcal D^v$ denote the valid ground-truth pixel indices in
+view $v$. Following DUSt3R \cite[Sec.~3.2]{wang2024dust3r}, define
+\begin{align}
+    z&=\operatorname{norm}(X^{1,1},X^{2,1}),&
+    \bar z&=\operatorname{norm}(\bar X^{1,1},\bar X^{2,1}),\\
+    \operatorname{norm}(P^1,P^2)
+    &=
+    \frac{\displaystyle\sum_{v=1}^{2}
+    \sum_{\mathbf u\in\mathcal D^v}\norm{P^v(\mathbf u)}_2}
+    {|\mathcal D^1|+|\mathcal D^2|}.
+    \label{eq:norm}
+\end{align}
+Assume positive normalization factors in the derivations. In the
+implementation retain the baseline numerical protection for invalid pairs.
+Define dimensionless pointmaps and residuals in camera 1's frame:
+\begin{equation}
+    Y^v=\frac{X^{v,1}}{z},\qquad
+    \bar Y^v=\frac{\bar X^{v,1}}{\bar z},\qquad
+    \mathbf e^v=Y^v-\bar Y^v.
+    \label{eq:residual}
+\end{equation}
+Unlike a world-coordinate displacement, $\mathbf e^v$ is dimensionless.
+The original confidence-aware regression is retained, namely, up to the
+baseline's reduction convention,
+\begin{equation}
+    \Lcal_{\rm DUSt3R}=
+    \sum_{v=1}^{2}\sum_{\mathbf u\in\mathcal D^v}
+    \left[C^v(\mathbf u)\norm{\mathbf e^v(\mathbf u)}_2
+    -\alpha\log C^v(\mathbf u)\right].
+    \label{eq:baseline}
+\end{equation}
+The joint normalization already couples the two pointmaps through scale;
+the proposed loss introduces explicit \emph{local spatial} coupling
+between neighboring predictions, without independent per-view scaling.
+
+\paragraph{Camera centers and ray lengths.}
+The observing camera centers, in camera 1's frame and normalized
+reference units, are
+\begin{equation}
+    \bar{\mathbf o}^{\,1}_v
+    =R_1^\T(\mathbf t_v-\mathbf t_1),\qquad
+    \tilde{\mathbf o}_v=\frac{\bar{\mathbf o}^{\,1}_v}{\bar z},
+    \quad \tilde{\mathbf o}_1=\mathbf 0 .
+    \label{eq:center}
+\end{equation}
+For the reference and predicted pointmaps, define
+\begin{align}
+    \bar r_v&=\norm{\bar Y^v-\tilde{\mathbf o}_v}_2,
+    &\bar{\mathbf d}_v&=
+    \frac{\bar Y^v-\tilde{\mathbf o}_v}{\bar r_v},\\
+    r_v&=\norm{Y^v-\tilde{\mathbf o}_v}_2,
+    &\mathbf d_v&=
+    \frac{Y^v-\tilde{\mathbf o}_v}{r_v}.
+    \label{eq:ray-fields}
+\end{align}
+These definitions apply wherever the respective ray length is nonzero.
+The reference direction equals the calibrated camera ray
+$R_1^\T R_v K_v^{-1}\tilde{\mathbf u}/
+\norm{K_v^{-1}\tilde{\mathbf u}}_2$.
+The predicted direction need not equal it: DUSt3R predicts unrestricted
+3D coordinates. Using the actual predicted point preserves its off-ray
+deformation instead of projecting it onto the reference ray.
+Both ray fields use the same fixed normalized reference camera center;
+this is equivalent to scale-aligning the prediction to the reference
+before measuring range. Optical-axis depth $D_v$ is distinct from the
+ray-length depth $r_v$.
+
+\section{Camera-Ray Surface Geometry}
+\label{sec:geometry}
+\subsection{Continuous parameterization}
+Suppress the view index for clarity. On a differentiable visible surface
+patch parametrized by image coordinates, write
+\begin{equation}
+    \mathbf x(\mathbf u)=\mathbf o+r(\mathbf u)\mathbf d(\mathbf u),
+    \quad r>0,\quad \norm{\mathbf d}_2=1 .
+    \label{eq:surface}
+\end{equation}
+Here $\mathbf x$ may be a continuous idealization of $Y^v$ or
+$\bar Y^v$, and $\mathbf o=\tilde{\mathbf o}_v$. A valid reference
+patch excludes occlusion boundaries and singular parameterizations.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=1.05,>=stealth]
+    \coordinate (o) at (0.4,0.2);
+    \coordinate (a) at (4.5,1.10);
+    \coordinate (b) at (5.25,2.35);
+    \coordinate (c) at (6.25,3.2);
+    \draw[fill=surfacegreen!10,draw=surfacegreen,thick]
+        (4.05,0.7) -- (5.7,0.55) -- (7.2,3.35) --
+        (5.6,3.65) -- cycle;
+    \draw[surfacegreen!80,thick] (a)--(b)--(c);
+    \draw[rayblue,thick,->] (o)--(a);
+    \draw[rayblue,thick,->] (o)--(b);
+    \draw[rayblue,thick,->] (o)--(c);
+    \fill (o) circle (2pt) node[below] {Camera $\mathbf o$};
+    \fill[surfacegreen] (a) circle (2.3pt) node[below right] {$\mathbf x_i$};
+    \fill[surfacegreen] (b) circle (2.3pt) node[above left] {$\mathbf x_j$};
+    \fill[surfacegreen] (c) circle (2.3pt);
+    \node[rayblue,above] at (2.48,0.65) {$r_i\mathbf d_i$};
+    \node[rayblue,above left] at (2.65,1.19) {$r_j\mathbf d_j$};
+    \node[surfacegreen,anchor=west] at (7.0,2.7) {Surface};
+\end{tikzpicture}
+\caption{Neighboring camera rays terminate on a common visible surface patch.
+Their endpoint separation depends on both ray lengths and ray directions.
+The drawn patch illustrates the local parameterization, not a required mesh.}
+\label{fig:rays}
+\end{figure}
+
+Differentiating Eq.~\eqref{eq:surface} yields
+\begin{equation}
+    J_{\mathbf x}
+    =
+    \begin{bmatrix}\partial_{u_1}\mathbf x&\partial_{u_2}\mathbf x\end{bmatrix}
+    =\mathbf d(\nabla_{\mathbf u}r)^\T+rJ_{\mathbf d},
+    \label{eq:tangent}
+\end{equation}
+where $J_{\mathbf d}=\partial\mathbf d/\partial\mathbf u\in\R^{3\times2}$.
+Since $\mathbf d^\T\mathbf d=1$, differentiation gives
+$\mathbf d^\T J_{\mathbf d}=\mathbf0$.
+The radial and angular contributions to each tangent are orthogonal.
+
+\subsection{First fundamental form}
+The surface metric tensor is the first fundamental form in the
+chosen parameterization \cite[Chap.~2]{docarmo1976}:
+\begin{equation}
+    G_{\mathbf x}
+    =J_{\mathbf x}^\T J_{\mathbf x}
+    =
+    \begin{bmatrix}
+        \norm{\partial_{u_1}\mathbf x}_2^2
+        &(\partial_{u_1}\mathbf x)^\T\partial_{u_2}\mathbf x\\
+        (\partial_{u_1}\mathbf x)^\T\partial_{u_2}\mathbf x
+        &\norm{\partial_{u_2}\mathbf x}_2^2
+    \end{bmatrix}.
+    \label{eq:firstform}
+\end{equation}
+An infinitesimal surface displacement satisfies
+$\dd s^2=(\dd\mathbf u)^\T G_{\mathbf x}\dd\mathbf u$.
+Thus the diagonal entries represent squared tangent lengths,
+the off-diagonal entry their inner product, and
+$\sqrt{\det G_{\mathbf x}}$ the area density.
+The metric is positive definite on regular surface patches.
+
+Substituting Eq.~\eqref{eq:tangent} into Eq.~\eqref{eq:firstform},
+the cross terms vanish by orthogonality. This gives
+\begin{equation}
+    \boxed{G_{\mathbf x}
+    =\nabla_{\mathbf u}r\,(\nabla_{\mathbf u}r)^\T
+    +r^2G_{\mathbf d},\qquad
+    G_{\mathbf d}=J_{\mathbf d}^\T J_{\mathbf d}.}
+    \label{eq:ray-metric}
+\end{equation}
+The first term is due to depth variation and the second to angular
+divergence of the ray bundle. No material or illumination model is involved.
+Dividing by $r^2$ gives the equivalent local identity
+\begin{equation}
+    \frac{G_{\mathbf x}}{r^2}
+    =\nabla_{\mathbf u}\log r\,(\nabla_{\mathbf u}\log r)^\T+G_{\mathbf d}.
+    \label{eq:range-metric}
+\end{equation}
+This ray-normalized metric is invariant to a uniform camera-centered
+scaling. We do not use it as the primary loss because a local scaling
+of a patch about its observing camera could then be left unpenalized.
+Instead, the shared pair gauge in Eq.~\eqref{eq:residual} is retained.
+
+\subsection{Exact discrete ray-bundle identity}
+For neighboring endpoints $\mathbf x_i=\mathbf o+r_i\mathbf d_i$ and
+$\mathbf x_j=\mathbf o+r_j\mathbf d_j$, with unit directions,
+\begin{align}
+    \norm{\mathbf x_j-\mathbf x_i}_2^2
+    &=r_i^2+r_j^2-2r_ir_j\mathbf d_i^\T\mathbf d_j\\
+    &=\boxed{(r_j-r_i)^2+
+    r_ir_j\norm{\mathbf d_j-\mathbf d_i}_2^2.}
+    \label{eq:discrete-ray}
+\end{align}
+Equation~\eqref{eq:discrete-ray} is exact at finite pixel spacing.
+Unlike a finite-difference approximation of ray derivatives, it introduces
+no truncation error in the squared endpoint distance.
+For the signed relative ray depth $s_{ij}=\log(r_j/r_i)$, it also yields
+\begin{equation}
+    \frac{\norm{\mathbf x_j-\mathbf x_i}_2^2}{r_ir_j}
+    =2(\cosh s_{ij}-1)+\norm{\mathbf d_j-\mathbf d_i}_2^2.
+    \label{eq:log-discrete}
+\end{equation}
+For small $s_{ij}$, the first term is $s_{ij}^2+O(s_{ij}^4)$;
+this is consistent with Eq.~\eqref{eq:range-metric}. The squared
+length does not distinguish opposite signs of relative depth when the
+ray directions are held fixed, motivating signed slope supervision.
+
+\section{Discrete Surface Metric Supervision}
+\subsection{Local stencils in the pointmap grid}
+For each view $v$, build stencils $\mathcal P^v$ from the original
+pixel grid. A stencil $p=(\mathbf u_0,\mathbf u_1,\mathbf u_2)$ uses
+one anchor and its horizontal and vertical neighbors. For each
+$2\times2$ grid cell use the upper-left corner and its two adjacent
+corners, and the lower-right corner and its two adjacent corners
+(Fig.~\ref{fig:stencils}). This covers the two halves of each cell
+without forming a mesh.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=1.05,>=stealth]
+    \foreach \offset in {0,4.5}{
+        \draw[gray!55] (\offset,0) rectangle (\offset+2,2);
+        \foreach \x in {0,2}{
+            \foreach \y in {0,2}{\fill[gray!65] (\offset+\x,\y) circle (2.7pt);}
+        }
+    }
+    \fill[rayblue!13] (0,2)--(2,2)--(0,0)--cycle;
+    \draw[rayblue,very thick,->] (0,2)--(2,2);
+    \draw[rayblue,very thick,->] (0,2)--(0,0);
+    \draw[rayblue,dashed] (2,2)--(0,0);
+    \fill[rayblue] (0,2) circle (3pt) node[above left] {$\mathbf u_0$};
+    \node[above right] at (2,2) {$\mathbf u_1$};
+    \node[below left] at (0,0) {$\mathbf u_2$};
+    \node[below] at (1,-0.45) {Upper-left stencil};
+    \fill[surfacegreen!13] (6.5,0)--(4.5,0)--(6.5,2)--cycle;
+    \draw[surfacegreen,very thick,->] (6.5,0)--(4.5,0);
+    \draw[surfacegreen,very thick,->] (6.5,0)--(6.5,2);
+    \draw[surfacegreen,dashed] (4.5,0)--(6.5,2);
+    \fill[surfacegreen] (6.5,0) circle (3pt) node[below right] {$\mathbf u_0$};
+    \node[below left] at (4.5,0) {$\mathbf u_1$};
+    \node[above right] at (6.5,2) {$\mathbf u_2$};
+    \node[below] at (5.5,-0.45) {Lower-right stencil};
+\end{tikzpicture}
+\caption{The two ordered three-point stencils of a pixel cell.
+Arrows define the two tangent differences; the dashed diagonal is their
+difference. All operations are indexed differences on a pointmap, without
+a ray-intersectable surface or triangulation procedure.}
+\label{fig:stencils}
+\end{figure}
+
+For stencil $p$ define
+\begin{align}
+    T_p^v&=
+    \begin{bmatrix}
+        Y^v(\mathbf u_1)-Y^v(\mathbf u_0)&
+        Y^v(\mathbf u_2)-Y^v(\mathbf u_0)
+    \end{bmatrix},\\
+    \bar T_p^v&=
+    \begin{bmatrix}
+        \bar Y^v(\mathbf u_1)-\bar Y^v(\mathbf u_0)&
+        \bar Y^v(\mathbf u_2)-\bar Y^v(\mathbf u_0)
+    \end{bmatrix},\\
+    G_p^v&=(T_p^v)^\T T_p^v,\qquad
+    \bar G_p^v=(\bar T_p^v)^\T\bar T_p^v.
+    \label{eq:discrete-gram}
+\end{align}
+Both columns are differences at unit pixel spacing with the same
+orientation in prediction and reference. Write $T=[\mathbf t_1,\mathbf t_2]$.
+Its three independent metric coefficients correspond to the three
+distances between stencil endpoints because
+\begin{equation}
+    \mathbf t_1^\T\mathbf t_2=
+    \tfrac12(\norm{\mathbf t_1}_2^2+
+    \norm{\mathbf t_2}_2^2-\norm{\mathbf t_1-\mathbf t_2}_2^2).
+\end{equation}
+Each distance has the radial-angular decomposition in
+Eq.~\eqref{eq:discrete-ray}. For numerical efficiency compute
+Eq.~\eqref{eq:discrete-gram} directly: it contains the combined
+contributions exactly and does not require normalizing predicted rays.
+
+\subsection{Reference-relative surface strain}
+Measuring $G-\bar G$ directly gives large reference stencils more
+influence merely because their tangent lengths are larger.
+For an eligible, positive definite $\bar G$, define
+\begin{equation}
+    C=\bar G^{-1/2}G\bar G^{-1/2},\qquad
+    E_{\rm s}=\tfrac12(C-I_2).
+    \label{eq:strain}
+\end{equation}
+This dimensionless strain tensor is inspired by reference-metric
+descriptions of surface stretching in plate theory
+\cite{efrati2009plates}. We use a geometric comparison rather than a
+material-dependent elastic energy: no forces, stiffness parameters,
+equilibrium equations or bending dynamics are assumed.
+
+If the eigenvalues of $C$ are $\mu_1,\mu_2\ge0$, the principal stretch
+factors of the local affine deformation are $\sqrt{\mu_1}$ and
+$\sqrt{\mu_2}$, and
+\begin{equation}
+    \norm{E_{\rm s}}_F^2
+    =\tfrac14\sum_{k=1}^{2}(\mu_k-1)^2 .
+\end{equation}
+An eigenvalue equal to one preserves the reference length in the
+corresponding principal direction; values below and above one indicate
+compression and expansion. The Frobenius strain norm penalizes both
+deformations and compares relative rather than absolute metric changes.
+
+Define the smooth robust penalty
+$\rho_\epsilon(a)=\sqrt{a^2+\epsilon^2}-\epsilon$, with fixed
+$\epsilon>0$, and let $m_P=\sum_v|\mathcal P^v|$.
+The intrinsic loss for the current image pair is
+\begin{equation}
+    \boxed{
+    \Lcal_{\rm metric}
+    =\frac{1}{m_P}
+    \sum_{v=1}^2\sum_{p\in\mathcal P^v}
+    \rho_{\epsilon_G}\!\left(\norm{E_{{\rm s},p}^v}_F\right).
+    }
+    \label{eq:metric-loss}
+\end{equation}
+Define this loss to be zero when $m_P=0$. Use every eligible stencil
+with uniform weight, independently of predicted confidence.
+
+\paragraph{Numerical evaluation.}
+Only $2\times2$ reference matrices are involved. Rather than construct
+a matrix square root or inverse explicitly, factor
+$\bar G=LL^\T$ by Cholesky and use triangular solves to form
+$C_L=L^{-1}GL^{-\T}$. It is orthogonally similar to $C$, so
+$\norm{C_L-I_2}_F=\norm{C-I_2}_F$. No global matrix, SVD,
+or offline derivative cache is required.
+Compute the Gram matrices, factorization and solves in at least FP32,
+with an FP64 diagnostic check for ill-conditioned reference stencils.
+
+\section{Geometric Coupling and Its Limitations}
+\subsection{Relationship to the DUSt3R point residuals}
+Let $J_Y=J_{\bar Y}+J_{\mathbf e}$ on a smooth patch using
+Eq.~\eqref{eq:residual}. Then
+\begin{equation}
+    \boxed{
+    G_Y-\bar G
+    =2\sym(J_{\bar Y}^\T J_{\mathbf e})
+    +J_{\mathbf e}^\T J_{\mathbf e},\qquad
+    \sym(A)=\tfrac12(A+A^\T).}
+    \label{eq:strain-residual}
+\end{equation}
+The same identity holds exactly on a stencil when the Jacobians are
+replaced by the corresponding matrices of endpoint differences.
+For small residual gradients, the first term is the leading contribution.
+The residual differences, not the individual residual magnitudes alone,
+determine the local deformation. For instance, a common translation
+$\mathbf e(\mathbf u)=\mathbf t$ has $J_{\mathbf e}=0$.
+For any rigid transformation $Y=R\bar Y+\mathbf t$ in the fixed normalized
+gauge, $J_Y=RJ_{\bar Y}$ and $G_Y=\bar G$ because $R^\T R=I_3$.
+Such displacements are still penalized by Eq.~\eqref{eq:baseline}
+when they are incorrect.
+
+In a nondegenerate three-point stencil, equal Gram matrices imply
+congruence of the two ordered point configurations: their three
+distances agree, leaving at most six rigid-motion degrees of freedom
+in the nine-dimensional space of endpoints. Overlapping stencils
+encourage local shape preservation throughout the pointmap. They do
+not prove that a complete surface is rigid; adjacent patches may bend
+relative to one another while preserving their intrinsic metrics.
+
+\subsection{Isometric bending and small normal displacements}
+The first fundamental form is not sufficient to determine the embedding
+of a surface in 3D. For example,
+\begin{align}
+    \mathbf x(u_1,u_2)&=(u_1,u_2,0)^\T,\\
+    \mathbf y(u_1,u_2)&=
+    (R\sin(u_1/R),u_2,R[1-\cos(u_1/R)])^\T
+\end{align}
+both have $G=I_2$ although one is planar and the other cylindrical.
+On a planar reference patch with constant normal $\mathbf n$, a perturbation
+$\mathbf e=w(\mathbf u)\mathbf n$ satisfies
+$J_{\bar Y}^\T J_{\mathbf e}=0$; hence
+\begin{equation}
+    G_Y-\bar G=\nabla w\,(\nabla w)^\T.
+\end{equation}
+The metric change is second order in a small out-of-plane perturbation.
+Near zero strain, the smooth squared-like loss is consequently weak
+against such modes. The baseline must remain, and a signed differential
+term can provide complementary information. Neither term alone
+guarantees global rigidity, planarity, or absence of self-intersection.
+
+\section{Signed Ray--Surface Differential Supervision}
+\subsection{Normal--slope compatibility}
+For a differentiable surface, let $\mathbf n$ be its unit normal.
+Because $\mathbf n^\T\partial_{u_k}\mathbf x=0$, Eq.~\eqref{eq:tangent}
+implies, whenever $\mathbf n^\T\mathbf d\ne0$,
+\begin{equation}
+    \boxed{
+    \partial_{u_k}\log r
+    =-\frac{\mathbf n^\T\partial_{u_k}\mathbf d}
+    {\mathbf n^\T\mathbf d},\qquad k=1,2.}
+    \label{eq:normal-slope}
+\end{equation}
+This relation gives signed logarithmic ray-length variation a
+geometric interpretation in terms of surface orientation.
+Relative log-depth supervision is also related to scale-invariant
+depth estimation \cite{eigen2014depth}. We supervise the slope directly,
+rather than estimate normals or divide by the incidence cosine.
+If the predicted ray field differs from the reference, slope agreement
+alone does not imply normal agreement.
+
+\subsection{Discrete slope loss}
+Let $\mathcal A^v$ contain the unique horizontal and vertical edges
+of retained stencils in view $v$, oriented in increasing image
+coordinates. For each edge $(i,j)$ define
+\begin{equation}
+    s_{ij}^v=\log r_v(\mathbf u_j)-\log r_v(\mathbf u_i),
+    \qquad
+    \bar s_{ij}^v=\log\bar r_v(\mathbf u_j)-\log\bar r_v(\mathbf u_i).
+\end{equation}
+For numerical stability in implementation replace each $r$ by
+$r_\eta=\sqrt{r^2+\eta^2}$ in both predictions and targets, where
+$\eta>0$ is a small constant in normalized coordinates. This makes
+the log finite even at a predicted camera center. It is a numerical
+regularization, not part of the exact identities above.
+Let $m_A=\sum_v|\mathcal A^v|$. Define
+\begin{equation}
+    \boxed{
+    \Lcal_{\rm slope}
+    =\frac{1}{m_A}\sum_{v=1}^2\sum_{(i,j)\in\mathcal A^v}
+    \rho_{\epsilon_s}(s_{ij}^v-\bar s_{ij}^v).
+    }
+    \label{eq:slope-loss}
+\end{equation}
+The empty-edge loss is zero. For ideal unclamped ranges, a shared
+multiplicative change cancels from the logarithmic ratio. The overall
+pair-scale invariance follows independently from Eq.~\eqref{eq:residual}:
+positive uniform scaling of both raw prediction maps leaves $Y^v$,
+$G_p^v$, $r_v$ and both auxiliary terms unchanged (away from baseline
+normalizer safeguards).
+
+The slope term preserves the sign of relative depth variation, which
+is lost in the outer product of Eq.~\eqref{eq:range-metric}. It introduces
+direct coupling along a neighboring-pixel edge. It remains complementary
+to the normalized-position regression and metric comparison, without
+establishing correspondence across different image grids.
+
+\section{Eligibility, Joint Objective and Training}
+\subsection{Ground-truth surface eligibility}
+Adjacent pixels do not always observe a connected surface. For every
+candidate stencil in each view, retain it only if:
+\begin{enumerate}
+    \item all three pixels belong to $\mathcal D^v$ and have finite
+    positive reference optical-axis depths;
+    \item all three reference edges (including the diagonal) satisfy
+    $|D_v(\mathbf u_j)-D_v(\mathbf u_i)|/
+    \min(D_v(\mathbf u_j),D_v(\mathbf u_i))\le\tau_D$,
+    where $\tau_D>0$ is a reference depth-jump tolerance;
+    \item the reference Gram matrix is sufficiently regular:
+    $\lambda_{\min}(\bar G)\ge\tau_G>0$ and
+    $\lambda_{\max}(\bar G)/\lambda_{\min}(\bar G)\le\kappa_{\max}$.
+\end{enumerate}
+These are conservative geometric checks, not a proof of connectivity.
+They reject some oblique or highly foreshortened surface samples;
+report coverage, and calibrate the three thresholds on validation data
+at the actual image resolution. No planarity assumption is imposed.
+If valid-pixel or depth-boundary masks already exist, use them as
+additional reference-only filters. Construct stencils after geometric
+augmentation so that pixel indices, intrinsics, masks and depths are
+consistent. No predicted confidence, range or deformation is used to
+choose eligibility. The two predicted pointmaps are never fused.
+
+\subsection{Joint objective}
+For each original training pair, use
+\begin{equation}
+    \boxed{
+    \Lcal(\theta)
+    =\Lcal_{\rm DUSt3R}(\theta)
+    +\lambda\left[
+    \Lcal_{\rm metric}(\theta)+\beta\Lcal_{\rm slope}(\theta)\right],
+    \qquad \lambda,\beta\ge0.
+    }
+    \label{eq:total}
+\end{equation}
+The auxiliary reductions in Eqs.~\eqref{eq:metric-loss} and
+\eqref{eq:slope-loss} are means over eligible elements of both views.
+Average pair losses over a minibatch, matching the existing baseline's
+reduction convention, and calibrate $\lambda,\beta$ on held-out scenes.
+Keep the original confidence head and confidence-aware loss unchanged;
+use uniform auxiliary weighting.
+Unlike local linearization of rendering, the discrete metric objective
+is evaluated directly for the current prediction and does not require
+a residual-dependent validity gate. Begin with a small auxiliary weight;
+use a fixed warm-up only if a pilot finds early instability.
+
+\subsection{Differentiation and pair-scale invariance}
+For a stencil, variation of the Gram matrix satisfies
+$\delta G=(\delta T)^\T T+T^\T\delta T$. Thus gradients are propagated
+to all three participating endpoints, and contributions of shared
+pixels add over neighboring stencils. The reference metric and
+eligibility mask are fixed with respect to $\theta$.
+
+Let $\mathbf p$ be the vector of all valid raw predicted coordinates
+in the ordered pair, and $\mathbf y=\mathbf p/z$.
+The normalizer remains differentiable:
+\begin{equation}
+    J_{\mathbf y,\mathbf p}
+    =\frac1z I-\frac1{z^2}
+    \mathbf p(\nabla_{\mathbf p}z)^\T .
+\end{equation}
+For nonzero points,
+$(\nabla_{\mathbf p}z)_{v,\mathbf u}=
+X^{v,1}(\mathbf u)/
+[(|\mathcal D^1|+|\mathcal D^2|)\norm{X^{v,1}(\mathbf u)}_2]$.
+At nondegenerate inputs $(\nabla_{\mathbf p}z)^\T\mathbf p=z$,
+so $J_{\mathbf y,\mathbf p}\mathbf p=0$.
+The overall gradient is computed by automatic differentiation
+through this shared scale and the local operations; no detached
+predicted normalization, separate camera optimization, or explicit
+scene Jacobian is introduced.
+
+\subsection{Online implementation and inference}
+\begin{enumerate}
+    \item Sample an ordinary DUSt3R minibatch of image pairs.
+    Each pair belongs to a single scene; unrelated pairs in a batch
+    remain independent.
+    \item Run the original forward pass and loss. Construct $Y^v$ and
+    $\bar Y^v$ using Eq.~\eqref{eq:residual}.
+    \item From the post-augmentation reference arrays, build
+    $\mathcal P^v$ and $\mathcal A^v$; evaluate Eq.~\eqref{eq:discrete-gram}
+    using tensor slicing, and compare reference-relative metrics.
+    \item Compute ray lengths using Eq.~\eqref{eq:center} and the
+    regularized signed log-depth differences for both views.
+    \item Reduce the auxiliary losses and backpropagate Eq.~\eqref{eq:total}
+    through the original model.
+\end{enumerate}
+For fixed-size stencils, time and working memory of the additional
+operations are $O(HW)$ per image pair. No full-scene preprocessing is
+needed. The actual GPU cost, active-stencil coverage, and effect of
+precision must be measured rather than assumed.
+
+At inference, use ordinary DUSt3R with image-only inputs and its
+standard reconstruction/global alignment. No reference pointmaps,
+camera calibration, auxiliary surface representation, or loss computation
+is required. Photometric augmentation that does not change geometry
+remains compatible.
+
+\section{Verification and Evaluation}
+\subsection{Mathematical and numerical checks}
+Before training, perform the following implementation checks on
+synthetic pointmaps or small valid patches:
+\begin{itemize}
+    \item \textbf{Reference equality:} both auxiliary losses vanish
+    for $Y^v=\bar Y^v$ with the same numerical range regularizer.
+    \item \textbf{Intrinsic invariance:} a common translation or rigid
+    rotation of a normalized patch leaves its metric loss unchanged;
+    a stretch changes its principal metric eigenvalues. The slope and
+    baseline need not be invariant to these patch motions.
+    \item \textbf{Ray identity:} compare direct squared edges against
+    Eq.~\eqref{eq:discrete-ray}, and signed log-depth edges against
+    Eq.~\eqref{eq:log-discrete}, for nonzero unsmoothed ranges.
+    \item \textbf{Pair gauge:} independently of ground-truth units,
+    multiply both raw predictions by the same positive scale and
+    verify loss invariance in the nondegenerate regime.
+    \item \textbf{Differentiation:} compare automatic differentiation
+    to central finite differences with fixed reference eligibility;
+    include the gradient through $z$.
+    \item \textbf{Degeneracy:} test missing depth, discontinuity masks,
+    collapsed predictions, and rejected near-singular reference metrics.
+\end{itemize}
+Metric loss alone can have weak gradients at collapse and on small
+normal-direction errors. The original anchored regression is therefore
+essential.
+
+\subsection{Ablation study}
+Evaluate the following configurations with the same training protocol
+and held-out scenes. The simpler tangent-difference supervision is a
+necessary control: it compares $T_p^v$ to $\bar T_p^v$ directly, using
+their Frobenius difference normalized by the reference tangent norm on
+eligible stencils. Unlike intrinsic strain, it also penalizes differences
+in tangent orientation.
+\begin{center}
+\begin{tabularx}{\textwidth}{Xcccc}
+\toprule
+Experiment & DUSt3R & Tangent & Metric & Slope\\
+\midrule
+A: Baseline & Yes & -- & -- & --\\
+B: First-order control & Yes & Yes & -- & --\\
+C: Intrinsic metric & Yes & -- & Yes & --\\
+D: Signed slope & Yes & -- & -- & Yes\\
+E: Combined RBMS & Yes & -- & Yes & Yes\\
+\bottomrule
+\end{tabularx}
+\end{center}
+Select weights using validation data and report accuracy/completeness,
+surface normal agreement, local principal stretch errors, planar-patch
+deviation where ground-truth planar patches are known, and final
+reconstruction quality after standard global alignment. Include curved
+surfaces and different view baselines. Report peak GPU memory, training
+time per iteration and retained stencil coverage. Improvements in
+auxiliary metrics alone are insufficient; geometric accuracy must
+also improve at an acceptable computational cost.
+
+\section{Decision Summary and Limitations}
+\begin{tabularx}{\textwidth}{p{.25\textwidth}XX}
+\toprule
+Decision & Reason & Limitation\\
+\midrule
+Local camera-ray surface metric &
+Preserve lengths and angles using native pointmap differences &
+Intrinsic geometry is insensitive to isometric bending\\
+Reference-relative strain &
+Compare local geometric deformation independently of tangent scale &
+Reject poorly conditioned reference stencils\\
+Signed logarithmic ray slope &
+Preserve directional depth variation without explicit normals &
+Requires observing camera centers; not a complete orientation constraint\\
+All eligible local stencils &
+No random sampling or cross-view matches &
+Depth-boundary filtering may miss or reject some true connections\\
+Shared pair scale and original regression &
+Preserve DUSt3R gauge and anchor the reconstructed positions &
+No global rigidity guarantee or new independent geometric labels\\
+Online local operations &
+Avoid meshing, rendering and scene-level caching &
+Actual overhead and benefits require empirical measurement\\
+\bottomrule
+\end{tabularx}
+
+The method is an adaptation of established differential geometry,
+reference-metric strain and relative depth supervision to the native
+DUSt3R pointmap representation. Its contribution is the proposed
+combination and evaluation, not a new first fundamental form or a
+proven increase in reconstruction accuracy. No claim of research
+novelty is made without a dedicated review of related geometric losses.
+
+\begin{thebibliography}{99}
+\bibitem{wang2024dust3r}
+S. Wang, V. Leroy, Y. Cabon, B. Chidlovskii, and J. Revaud.
+\newblock DUSt3R: Geometric 3D Vision Made Easy.
+\newblock In \emph{Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR)}, 2024.
+\newblock \url{https://arxiv.org/abs/2312.14132}
+
+\bibitem{docarmo1976}
+M. P. do Carmo.
+\newblock \emph{Differential Geometry of Curves and Surfaces}.
+\newblock Prentice-Hall, 1976.
+
+\bibitem{efrati2009plates}
+E. Efrati, E. Sharon, and R. Kupferman.
+\newblock Elastic theory of unconstrained non-Euclidean plates.
+\newblock \emph{Journal of the Mechanics and Physics of Solids},
+57(4):762--775, 2009.
+\newblock \url{https://doi.org/10.1016/j.jmps.2008.12.004}
+
+\bibitem{eigen2014depth}
+D. Eigen, C. Puhrsch, and R. Fergus.
+\newblock Depth Map Prediction from a Single Image using a Multi-Scale Deep Network.
+\newblock In \emph{Advances in Neural Information Processing Systems}, 27, 2014.
+\newblock \url{https://arxiv.org/abs/1406.2283}
+\end{thebibliography}
+\end{document}
